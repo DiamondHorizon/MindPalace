@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:hive_ce_flutter/hive_ce_flutter.dart';
+import 'package:mindpalace/core/sync/sync_router.dart';
 import '../../../core/database/db_service.dart';
-import '../../../core/sync/qr_code_generator.dart';
 import '../../Playlister/screens/player_screen.dart';
 
 class NotesScreen extends StatefulWidget {
@@ -66,7 +66,7 @@ class _NotesScreenState extends State<NotesScreen> {
             onPressed: () {
               Navigator.push(
                 context,
-                MaterialPageRoute(builder: (context) => const ComputerSyncServerScreen()),
+                MaterialPageRoute(builder: (context) => const SyncRouter()),
               );
             },
           ),
@@ -121,15 +121,17 @@ class _NotesScreenState extends State<NotesScreen> {
                 }
 
                 final filteredKeys = box.keys.where((key) {
-                  final note = box.get(key) as Map;
+                  final note = box.get(key);
+                  if (note is! Map) return false; // Safety check
+                  
                   final title = (note['title'] ?? '').toLowerCase();
                   final content = (note['content'] ?? '').toLowerCase();
                   final tags = (note['tags'] as List?)?.map((e) => e.toString().toLowerCase()).toList() ?? [];
 
                   if (_searchQuery.isEmpty) return true;
                   return title.contains(_searchQuery) ||
-                         content.contains(_searchQuery) ||
-                         tags.any((tag) => tag.contains(_searchQuery.replaceAll('#', '')));
+                        content.contains(_searchQuery) ||
+                        tags.any((tag) => tag.contains(_searchQuery.replaceAll('#', '')));
                 }).toList();
 
                 if (filteredKeys.isEmpty) {
@@ -191,7 +193,7 @@ class _NotesScreenState extends State<NotesScreen> {
                                     return Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                                       decoration: BoxDecoration(
-                                        color: Colors.cyanAccent.withOpacity(0.15),
+                                        color: Colors.cyanAccent.withValues(alpha: 0.15),
                                         borderRadius: BorderRadius.circular(6),
                                       ),
                                       child: Text(
@@ -253,7 +255,10 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     _titleController = TextEditingController(text: widget.existingNote?['title'] ?? '');
     _contentController = TextEditingController(text: widget.existingNote?['content'] ?? '');
     
-    final existingTags = (widget.existingNote?['tags'] as List?)?.join(', ') ?? '';
+    final rawTags = widget.existingNote?['tags'];
+    final existingTags = rawTags is List 
+        ? rawTags.map((e) => e.toString()).join(', ') 
+        : '';
     _tagsController = TextEditingController(text: existingTags);
   }
 
