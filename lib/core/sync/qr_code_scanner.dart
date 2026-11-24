@@ -1,8 +1,9 @@
 import 'dart:convert';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:http/http.dart' as http;
-import '../database/db_service.dart';
+import 'package:hive_ce_flutter/hive_ce_flutter.dart';
+import '../../../core/database/db_service.dart';
 
 class PhoneSyncScannerScreen extends StatefulWidget {
   const PhoneSyncScannerScreen({super.key});
@@ -12,17 +13,36 @@ class PhoneSyncScannerScreen extends StatefulWidget {
 }
 
 class _PhoneSyncScannerScreenState extends State<PhoneSyncScannerScreen> {
+  late final MobileScannerController _scannerController;
   bool _isScanning = true;
   String _statusMessage = 'Scan the QR code displayed on your computer';
 
+  @override
+  void initState() {
+    super.initState();
+    _scannerController = MobileScannerController(
+      detectionSpeed: DetectionSpeed.noDuplicates,
+      facing: CameraFacing.back,
+    );
+  }
+
+  @override
+  void dispose() {
+    _scannerController.dispose();
+    super.dispose();
+  }
+
   Future<void> _syncWithComputer(String url) async {
+    if (!_isScanning) return;
     setState(() {
       _isScanning = false;
       _statusMessage = 'Connecting to computer...';
     });
+    
+    // Stop camera preview safely during sync
+    await _scannerController.stop();
 
     try {
-      // 1. Gather all local notes from phone's Hive box to send over Wi-Fi
       final notesBox = CoreDatabase.getNotesBox();
       final localNotesList = [];
       for (var key in notesBox.keys) {
@@ -37,7 +57,6 @@ class _PhoneSyncScannerScreenState extends State<PhoneSyncScannerScreen> {
 
       final phonePayload = {'notes': localNotesList};
 
-      // 2. Send HTTP POST request directly to computer over local Wi-Fi
       final response = await http.post(
         Uri.parse(url),
         headers: {'Content-Type': 'application/json'},
@@ -48,7 +67,6 @@ class _PhoneSyncScannerScreenState extends State<PhoneSyncScannerScreen> {
         final computerData = jsonDecode(response.body);
         final computerNotes = computerData['notes'] as List? ?? [];
 
-        // 3. Merge incoming computer notes into phone's local Hive box
         for (var note in computerNotes) {
           notesBox.add({
             'title': note['title'] ?? 'Synced Note',
@@ -63,22 +81,24 @@ class _PhoneSyncScannerScreenState extends State<PhoneSyncScannerScreen> {
         });
       } else {
         setState(() {
-          _statusMessage = 'Sync failed with status code: ${response.statusCode}';
-          _isScanning = true; // Allow scanning again on failure
+          _statusMessage = 'Sync failed (Code: ${response.statusCode})';
+          _isScanning = true;
         });
+        _scannerController.start();
       }
     } catch (e) {
       setState(() {
         _statusMessage = 'Sync error: $e';
-        _isScanning = true; // Allow scanning again on error
+        _isScanning = true;
       });
+      _scannerController.start();
     }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF000000), // True iOS black background
+      backgroundColor: const Color(0xFF000000),
       appBar: AppBar(
         title: const Text('Scan to Sync'),
         backgroundColor: const Color(0xFF000000),
@@ -100,10 +120,8 @@ class _PhoneSyncScannerScreenState extends State<PhoneSyncScannerScreen> {
                 ? ClipRRect(
                     borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
                     child: MobileScanner(
+                      controller: _scannerController,
                       onDetect: (capture) {
-                        // Prevent multiple triggers while processing
-                        if (!_isScanning) return;
-
                         final List<Barcode> barcodes = capture.barcodes;
                         for (final barcode in barcodes) {
                           final rawValue = barcode.rawValue;
