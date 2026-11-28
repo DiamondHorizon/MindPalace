@@ -61,6 +61,7 @@ dependencies:
   media_kit_video: ^1.2.4
   media_kit_libs_windows_video: ^1.0.11
   youtube_explode_dart: ^2.2.0
+  watch_connectivity: ^0.2.11
 
 dev_dependencies:
   flutter_test:

@@ -1,7 +1,10 @@
 import 'dart:convert';
+import 'dart:io' show Platform;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:watch_connectivity/watch_connectivity.dart';
 
 import '../models/player.dart';
 import '../widgets/score_counter.dart';
@@ -20,11 +23,54 @@ class GameScreen extends StatefulWidget {
 
 class _GameScreenState extends State<GameScreen> {
   int farthestPlateWinner = -1;
+  late final WatchConnectivity _watch;
 
   @override
   void initState() {
     super.initState();
     loadGame();
+
+    // Only initialize watch connectivity on mobile platforms (iOS/Android)
+    if (!kIsWeb && (Platform.isIOS || Platform.isAndroid)) {
+      _watch = WatchConnectivity();
+      initWatchListener();
+    }
+  }
+
+  Future<void> syncPlayersToWatch() async {
+    if (kIsWeb || (!Platform.isIOS && !Platform.isAndroid)) return;
+
+    final playerNames = widget.players.map((p) => p.name).toList();
+    await _watch.updateApplicationContext({
+      'players': playerNames,
+    });
+  }
+
+  void initWatchListener() {
+    // Listen for incoming score updates from the Apple Watch
+    _watch.messageStream.listen((message) {
+      if (message.containsKey('playerIndex') && message.containsKey('game')) {
+        final int playerIndex = message['playerIndex'];
+        final String game = message['game'];
+        final String action = message['action'];
+
+        setState(() {
+          final player = widget.players[playerIndex];
+          final delta = action == 'increment' ? 1 : -1;
+
+          if (game == 'zitchDog') {
+            player.zitchDogScore = (player.zitchDogScore + delta).clamp(0, 999);
+          } else if (game == 'slugBug') {
+            player.slugBugScore = (player.slugBugScore + delta).clamp(0, 999);
+          } else if (game == 'roadToilet') {
+            player.roadToiletScore = (player.roadToiletScore + delta).clamp(0, 999);
+          } else if (game == 'nameThatTune') {
+            player.nameThatTuneScore = (player.nameThatTuneScore + delta).clamp(0, 999);
+          }
+        });
+        saveGame();
+      }
+    });
   }
 
   Future<void> loadGame() async {
@@ -56,11 +102,7 @@ class _GameScreenState extends State<GameScreen> {
     );
 
     await prefs.setString("players", playersJson);
-
-    await prefs.setInt(
-      "farthestPlateWinner",
-      farthestPlateWinner,
-    );
+    await prefs.setInt("farthestPlateWinner", farthestPlateWinner);
   }
 
   Widget _buildCounterCard({
@@ -112,7 +154,6 @@ class _GameScreenState extends State<GameScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFF000000),
-
       appBar: AppBar(
         title: const Text(
           "Waypoint",
@@ -125,7 +166,6 @@ class _GameScreenState extends State<GameScreen> {
         foregroundColor: Colors.white,
         elevation: 0,
       ),
-
       body: ListView.builder(
         padding: const EdgeInsets.all(16),
         itemCount: widget.players.length,
@@ -151,9 +191,7 @@ class _GameScreenState extends State<GameScreen> {
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-
                   const SizedBox(height: 4),
-
                   Text(
                     "Total: ${player.totalScore + (farthestPlateWinner == index ? 5 : 0)}",
                     style: const TextStyle(
@@ -162,9 +200,7 @@ class _GameScreenState extends State<GameScreen> {
                       fontWeight: FontWeight.bold,
                     ),
                   ),
-
                   const SizedBox(height: 16),
-
                   _buildCounterCard(
                     label: "Zitch Dog",
                     value: player.zitchDogScore,
@@ -183,7 +219,6 @@ class _GameScreenState extends State<GameScreen> {
                       saveGame();
                     },
                   ),
-
                   _buildCounterCard(
                     label: "Slug Bug",
                     value: player.slugBugScore,
@@ -202,7 +237,6 @@ class _GameScreenState extends State<GameScreen> {
                       saveGame();
                     },
                   ),
-
                   _buildCounterCard(
                     label: "Road Toilet",
                     value: player.roadToiletScore,
@@ -221,7 +255,6 @@ class _GameScreenState extends State<GameScreen> {
                       saveGame();
                     },
                   ),
-
                   _buildCounterCard(
                     label: "Name That Tune",
                     value: player.nameThatTuneScore,
@@ -240,7 +273,6 @@ class _GameScreenState extends State<GameScreen> {
                       saveGame();
                     },
                   ),
-
                   Container(
                     margin: const EdgeInsets.only(top: 8),
                     decoration: BoxDecoration(
