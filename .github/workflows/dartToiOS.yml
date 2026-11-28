@@ -56,42 +56,50 @@ jobs:
       - run: pod repo update
         working-directory: ios
 
-      # Build with verbose logging to catch any compilation or target errors
+      - name: Verify Working Directory
+        run: pwd && ls -la
+
       - name: Build iOS Release
         run: flutter build ios --release --no-codesign --verbose
 
+      - name: Locate Build Artifacts
+        run: |
+          echo "Checking build directory contents:"
+          ls -la build/ios/ || echo "build/ios does not exist"
+          ls -la build/ios/iphoneos/ || echo "build/ios/iphoneos/ does not exist"
+
       - name: Package App with Watch Payload
         run: |
-          # Verify the build directory actually exists before copying
-          if [ ! -d "build/ios/iphoneos" ]; then
+          cd ios
+          if [ ! -d "../build/ios/iphoneos" ]; then
             echo "Error: build/ios/iphoneos directory does not exist!"
             exit 1
           fi
 
           mkdir -p Payload
           
-          # Copy the main iOS app bundle
-          if [ -d "build/ios/iphoneos/Runner.app" ]; then
-            cp -r build/ios/iphoneos/Runner.app Payload/
+          if [ -d "../build/ios/iphoneos/Runner.app" ]; then
+            cp -r ../build/ios/iphoneos/Runner.app Payload/
           else
             echo "Error: Runner.app not found in build output!"
             exit 1
-          }
+          fi
 
-          # If the companion watch app was built, bundle it into Runner.app/Watch/
-          if [ -d "build/ios/iphoneos/WaypointWatch.app" ]; then
+          if [ -d "../build/ios/iphoneos/WaypointWatch.app" ]; then
             mkdir -p Payload/Runner.app/Watch
-            cp -r build/ios/iphoneos/WaypointWatch.app Payload/Runner.app/Watch/
+            cp -r ../build/ios/iphoneos/WaypointWatch.app Payload/Runner.app/Watch/
           fi
 
           zip -qq -r -9 FlutterIpaExport.ipa Payload
-        working-directory: ios
+          # Move the IPA back to the root directory for easy access
+          mv FlutterIpaExport.ipa ../
+          cd ..
 
       - name: Upload to release
         uses: svenstaro/upload-release-action@v2
         with:
           repo_token: ${{ secrets.GITHUB_TOKEN }}
-          file: ios/ios/FlutterIpaExport.ipa
+          file: FlutterIpaExport.ipa
           tag: ${{ steps.bump.outputs.new_tag }}
           overwrite: true
           body: "Release ${{ steps.bump.outputs.new_tag }} with Apple Watch Support"
