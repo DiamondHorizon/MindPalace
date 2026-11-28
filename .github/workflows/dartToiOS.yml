@@ -56,28 +56,56 @@ jobs:
       - run: pod repo update
         working-directory: ios
 
-      # Build the release iOS bundle on the macOS runner
-      - run: flutter build ios --release --no-codesign
+      # Install Ruby helper gem to manipulate Xcode project safely on the cloud Mac
+      - name: Install XcodeProj Ruby Gem
+        run: sudo gem install xcodeproj
+
+      # Run the configuration generator script to add the watch target on the fly
+      - name: Generate Watch Target Configuration
+        run: ruby scripts/add_watch.rb
+
+      # Build the iOS release bundle (now includes the watch target automatically!)
+      - name: Build iOS Release
+        run: flutter build ios --release --no-codesign --verbose
+
+      - name: Locate Build Artifacts
+        run: |
+          echo "Checking build directory contents:"
+          ls -la build/ios/ || echo "build/ios does not exist"
+          ls -la build/ios/iphoneos/ || echo "build/ios/iphoneos/ does not exist"
 
       - name: Package App with Watch Payload
         run: |
-          mkdir -p Payload
-          cp -r build/ios/iphoneos/Runner.app Payload/
-          
-          # If a companion watch app was built, bundle it into Runner.app/Watch/
-          if [ -d "build/ios/iphoneos/WaypointWatch.app" ]; then
-            mkdir -p Payload/Runner.app/Watch
-            cp -r build/ios/iphoneos/WaypointWatch.app Payload/Runner.app/Watch/
+          cd ios
+          if [ ! -d "../build/ios/iphoneos" ]; then
+            echo "Error: build/ios/iphoneos directory does not exist!"
+            exit 1
           fi
+
+          mkdir -p Payload
           
+          if [ -d "../build/ios/iphoneos/Runner.app" ]; then
+            cp -r ../build/ios/iphoneos/Runner.app Payload/
+          else
+            echo "Error: Runner.app not found in build output!"
+            exit 1
+          fi
+
+          if [ -d "../build/ios/iphoneos/WaypointWatch.app" ]; then
+            mkdir -p Payload/Runner.app/Watch
+            cp -r ../build/ios/iphoneos/WaypointWatch.app Payload/Runner.app/Watch/
+          fi
+
           zip -qq -r -9 FlutterIpaExport.ipa Payload
-        working-directory: build/ios/iphoneos
+          # Move the IPA back to the root directory for easy access
+          mv FlutterIpaExport.ipa ../
+          cd ..
 
       - name: Upload to release
         uses: svenstaro/upload-release-action@v2
         with:
           repo_token: ${{ secrets.GITHUB_TOKEN }}
-          file: build/ios/iphoneos/FlutterIpaExport.ipa
+          file: FlutterIpaExport.ipa
           tag: ${{ steps.bump.outputs.new_tag }}
           overwrite: true
           body: "Release ${{ steps.bump.outputs.new_tag }} with Apple Watch Support"
