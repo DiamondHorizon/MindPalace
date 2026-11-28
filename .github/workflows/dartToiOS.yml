@@ -59,14 +59,18 @@ jobs:
       # Build the release iOS bundle on the macOS runner
       - run: flutter build ios --release --no-codesign
 
-      - run: mkdir -p Payload
-        working-directory: build/ios/iphoneos
-
-      - run: mv Runner.app/ Payload
-        working-directory: build/ios/iphoneos
-
-      - name: Zip output
-        run: zip -qq -r -9 FlutterIpaExport.ipa Payload
+      - name: Package App with Watch Payload
+        run: |
+          mkdir -p Payload
+          cp -r build/ios/iphoneos/Runner.app Payload/
+          
+          # If a companion watch app was built, bundle it into Runner.app/Watch/
+          if [ -d "build/ios/iphoneos/WaypointWatch.app" ]; then
+            mkdir -p Payload/Runner.app/Watch
+            cp -r build/ios/iphoneos/WaypointWatch.app Payload/Runner.app/Watch/
+          fi
+          
+          zip -qq -r -9 FlutterIpaExport.ipa Payload
         working-directory: build/ios/iphoneos
 
       - name: Upload to release
@@ -76,4 +80,4 @@ jobs:
           file: build/ios/iphoneos/FlutterIpaExport.ipa
           tag: ${{ steps.bump.outputs.new_tag }}
           overwrite: true
-          body: "Release ${{ steps.bump.outputs.new_tag }}"
+          body: "Release ${{ steps.bump.outputs.new_tag }} with Apple Watch Support"
