@@ -1,8 +1,7 @@
 import 'dart:convert';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:http/http.dart' as http;
-import 'package:hive_ce_flutter/hive_ce_flutter.dart';
 import '../../../core/database/db_service.dart';
 
 class PhoneSyncScannerScreen extends StatefulWidget {
@@ -39,15 +38,18 @@ class _PhoneSyncScannerScreenState extends State<PhoneSyncScannerScreen> {
       _statusMessage = 'Connecting to computer...';
     });
     
-    // Stop camera preview safely during sync
     await _scannerController.stop();
 
     try {
       final notesBox = CoreDatabase.getNotesBox();
+      final playlistsBox = CoreDatabase.getPlaylistsBox();
+
+      // Gather local notes
       final localNotesList = [];
       for (var key in notesBox.keys) {
         final note = notesBox.get(key) as Map;
         localNotesList.add({
+          'id': note['id'] ?? key.toString(),
           'title': note['title'],
           'content': note['content'],
           'tags': note['tags'],
@@ -55,7 +57,22 @@ class _PhoneSyncScannerScreenState extends State<PhoneSyncScannerScreen> {
         });
       }
 
-      final phonePayload = {'notes': localNotesList};
+      // Gather local playlists
+      final localPlaylistsList = [];
+      for (var key in playlistsBox.keys) {
+        final p = playlistsBox.get(key) as Map;
+        localPlaylistsList.add({
+          'id': p['id'] ?? key.toString(),
+          'title': p['title'],
+          'tracks': p['tracks'],
+          'updatedAt': p['updatedAt'],
+        });
+      }
+
+      final phonePayload = {
+        'notes': localNotesList,
+        'playlists': localPlaylistsList,
+      };
 
       final response = await http.post(
         Uri.parse(url),
@@ -66,18 +83,70 @@ class _PhoneSyncScannerScreenState extends State<PhoneSyncScannerScreen> {
       if (response.statusCode == 200) {
         final computerData = jsonDecode(response.body);
         final computerNotes = computerData['notes'] as List? ?? [];
+        final computerPlaylists = computerData['playlists'] as List? ?? [];
 
-        for (var note in computerNotes) {
-          notesBox.add({
-            'title': note['title'] ?? 'Synced Note',
-            'content': note['content'] ?? '',
-            'tags': note['tags'] ?? [],
-            'updatedAt': note['updatedAt'] ?? DateTime.now().toIso8601String(),
-          });
+        // 1. Smart Merge Notes on Phone
+        for (var incoming in computerNotes) {
+          final incomingId = incoming['id'];
+          dynamic existingKey;
+          for (var key in notesBox.keys) {
+            final existingNote = notesBox.get(key) as Map?;
+            if (existingNote != null && existingNote['id'] == incomingId) {
+              existingKey = key;
+              break;
+            }
+          }
+
+          if (existingKey != null) {
+            notesBox.put(existingKey, {
+              'id': incomingId,
+              'title': incoming['title'],
+              'content': incoming['content'],
+              'tags': incoming['tags'],
+              'updatedAt': incoming['updatedAt'],
+            });
+          } else {
+            notesBox.add({
+              'id': incomingId ?? DateTime.now().millisecondsSinceEpoch.toString(),
+              'title': incoming['title'],
+              'content': incoming['content'],
+              'tags': incoming['tags'],
+              'updatedAt': incoming['updatedAt'],
+            });
+          }
+        }
+
+        // 2. Smart Merge Playlists on Phone
+        for (var incoming in computerPlaylists) {
+          final incomingId = incoming['id'];
+          dynamic existingKey;
+          for (var key in playlistsBox.keys) {
+            final existingPlaylist = playlistsBox.get(key) as Map?;
+            if (existingPlaylist != null && existingPlaylist['id'] == incomingId) {
+              existingKey = key;
+              break;
+            }
+          }
+
+          if (existingKey != null) {
+            playlistsBox.put(existingKey, {
+              'id': incomingId,
+              'title': incoming['title'],
+              'tracks': incoming['tracks'],
+              'updatedAt': incoming['updatedAt'],
+            });
+          } else {
+            playlistsBox.add({
+              'id': incomingId ?? DateTime.now().millisecondsSinceEpoch.toString(),
+              'title': incoming['title'],
+              'tracks': incoming['tracks'],
+              'updatedAt': incoming['updatedAt'],
+            });
+          }
         }
 
         setState(() {
-          _statusMessage = 'Sync Successful!\nMerged ${computerNotes.length} items.';
+          _statusMessage = 'Sync Successful!\nMerged ${computerNotes.length} notes & ${computerPlaylists.length} playlists.';
         });
       } else {
         setState(() {
@@ -104,6 +173,10 @@ class _PhoneSyncScannerScreenState extends State<PhoneSyncScannerScreen> {
         backgroundColor: const Color(0xFF000000),
         foregroundColor: Colors.cyanAccent,
         elevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_ios_new, size: 20),
+          onPressed: () => Navigator.pop(context),
+        ),
       ),
       body: Column(
         children: [

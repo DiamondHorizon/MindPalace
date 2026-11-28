@@ -2,10 +2,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:hive_ce_flutter/hive_ce_flutter.dart';
 import 'package:mindpalace/core/sync/sync_router.dart';
 import '../../../core/database/db_service.dart';
-import '../../Playlister/screens/player_screen.dart';
+import '../../Hub/screens/app_hub_screen.dart';
 
 class NotesScreen extends StatefulWidget {
-  const NotesScreen({super.key});
+  final VoidCallback? onBackToHome;
+
+  const NotesScreen({super.key, this.onBackToHome});
 
   @override
   State<NotesScreen> createState() => _NotesScreenState();
@@ -28,11 +30,7 @@ class _NotesScreenState extends State<NotesScreen> {
       
       Navigator.push(
         context,
-        MaterialPageRoute(builder: (context) => const PlayerScreen(
-          songTitle: 'Sample Song Title',
-          artistName: 'Artist Name',
-          thumbnailUrl: 'https://img.youtube.com/vi/dQw4w9WgXcQ/0.jpg',
-        )),
+        MaterialPageRoute(builder: (context) => const HomeLauncherScreen()),
       );
     }
   }
@@ -55,6 +53,12 @@ class _NotesScreenState extends State<NotesScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFF000000), // True iOS black background
       appBar: AppBar(
+        leading: widget.onBackToHome != null
+            ? IconButton(
+                icon: const Icon(Icons.arrow_back_ios_new, color: Colors.white, size: 20),
+                onPressed: widget.onBackToHome,
+              )
+            : null,
         title: const Text('Notes', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 24)),
         backgroundColor: const Color(0xFF000000),
         foregroundColor: Colors.white,
@@ -275,7 +279,8 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
         .toList();
 
     final noteData = {
-      'title': _titleController.text.trim().isEmpty ? 'Untitled Note' : _titleController.text,
+      'id': widget.existingNote?['id'] ?? DateTime.now().millisecondsSinceEpoch.toString(),
+      'title': _titleController.text,
       'content': _contentController.text,
       'tags': tagsList,
       'updatedAt': DateTime.now().toIso8601String(),
