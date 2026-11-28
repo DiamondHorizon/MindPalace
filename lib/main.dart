@@ -6,31 +6,51 @@ import 'package:media_kit/media_kit.dart';
 
 import 'apps/Hub/screens/app_hub_screen.dart';
 import 'core/database/db_service.dart';
-import 'apps/MindPalace/screens/notes_screen.dart';
 
 late AudioHandler audioHandler;
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  MediaKit.ensureInitialized();
+  // Safely initialize MediaKit
+  try {
+    MediaKit.ensureInitialized();
+  } catch (e) {
+    print("MEDIA_KIT_INIT_ERROR: $e");
+  }
 
-  audioHandler = await AudioService.init(
-    builder: () => MusicAudioHandler(),
-    config: const AudioServiceConfig(
-      androidNotificationChannelName: 'Music Player',
-      androidNotificationChannelId: 'com.mindpalace.music',
-      androidNotificationIcon: 'mipmap/ic_launcher',
-      androidStopForegroundOnPause: false,
-    ),
-  );
+  // Initialize AudioService with error handling to prevent white screen freeze
+  try {
+    audioHandler = await AudioService.init(
+      builder: () => MusicAudioHandler(),
+      config: const AudioServiceConfig(
+        androidNotificationChannelName: 'Music Player',
+        androidNotificationChannelId: 'com.mindpalace.music',
+        androidNotificationIcon: 'mipmap/ic_launcher',
+        androidStopForegroundOnPause: false,
+      ),
+    );
+  } catch (e) {
+    print("AUDIO_SERVICE_INIT_ERROR: $e");
+  }
 
-  await dotenv.load(fileName: ".env");
-  await CoreDatabase.init();
+  // Load environment variables safely
+  try {
+    await dotenv.load(fileName: ".env");
+  } catch (e) {
+    print("DOTENV_LOAD_ERROR: $e");
+  }
+
+  // Initialize database
+  try {
+    await CoreDatabase.init();
+  } catch (e) {
+    print("DATABASE_INIT_ERROR: $e");
+  }
 
   runApp(
     const MaterialApp(
-      home: HomeLauncherScreen(), //NotesScreen(),
+      home: HomeLauncherScreen(),
     ),
   );
 }
