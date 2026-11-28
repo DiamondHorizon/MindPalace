@@ -56,9 +56,15 @@ jobs:
       - run: pod repo update
         working-directory: ios
 
-      - name: Verify Working Directory
-        run: pwd && ls -la
+      # Install Ruby helper gem to manipulate Xcode project safely on the cloud Mac
+      - name: Install XcodeProj Ruby Gem
+        run: sudo gem install xcodeproj
 
+      # Run the configuration generator script to add the watch target on the fly
+      - name: Generate Watch Target Configuration
+        run: ruby scripts/add_watch.rb
+
+      # Build the iOS release bundle (now includes the watch target automatically!)
       - name: Build iOS Release
         run: flutter build ios --release --no-codesign --verbose
 
