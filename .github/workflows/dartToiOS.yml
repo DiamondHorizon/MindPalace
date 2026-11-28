@@ -22,34 +22,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0  # full history to read existing tags
+          fetch-depth: 0
 
       - name: Bump version & create tag
         id: bump
         run: |
-          # Get the latest tag (e.g. "v1.2.3")
           LATEST_TAG=$(git tag --sort=-v:refname | head -n 1)
-
           if [ -z "$LATEST_TAG" ]; then
-            # No tags yet — start at v0.1.0
             MAJOR=0; MINOR=1; PATCH=0
           else
-            # Strip leading "v" and split
             VERSION="${LATEST_TAG#v}"
             IFS='.' read -r MAJOR MINOR PATCH <<< "$VERSION"
           fi
-
-          # Bump based on input
           case "${{ inputs.bump }}" in
             major) MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0 ;;
             minor) MINOR=$((MINOR + 1)); PATCH=0 ;;
             patch) PATCH=$((PATCH + 1)) ;;
           esac
-
           NEW_TAG="v${MAJOR}.${MINOR}.${PATCH}"
           echo "new_tag=$NEW_TAG" >> "$GITHUB_OUTPUT"
-          echo "Creating tag: $NEW_TAG"
-
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git tag "$NEW_TAG"
@@ -65,9 +56,10 @@ jobs:
       - run: pod repo update
         working-directory: ios
 
+      # Build the release iOS bundle on the macOS runner
       - run: flutter build ios --release --no-codesign
 
-      - run: mkdir Payload
+      - run: mkdir -p Payload
         working-directory: build/ios/iphoneos
 
       - run: mv Runner.app/ Payload
