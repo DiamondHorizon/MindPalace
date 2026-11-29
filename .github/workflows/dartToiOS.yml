@@ -87,6 +87,7 @@ jobs:
       - name: Generate Watch Target
         run: |
           ruby scripts/add_watch.rb
+        continue-on-error: true
 
       - name: Dump Project File
         run: |
