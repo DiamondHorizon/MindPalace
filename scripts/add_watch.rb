@@ -20,6 +20,10 @@ unless project.targets.any? { |t| t.name == 'WaypointWatch' }
     config.build_settings['CODE_SIGN_STYLE'] = 'Automatic'
     config.build_settings['SUPPORTED_PLATFORMS'] = 'watchos watchsimulator'
     config.build_settings['SDKROOT'] = 'watchos'
+    
+    # Disable strict pointer ownership checks that break mobile_scanner compilation
+    config.build_settings['CLANG_WARN_STRICT_PROTOTYPES'] = 'NO'
+    config.build_settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
   end
 
   # Create group relative correctly from ios/ folder
