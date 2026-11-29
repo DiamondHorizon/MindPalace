@@ -4,108 +4,154 @@ on:
   workflow_dispatch:
     inputs:
       bump:
-        description: 'Version bump'
+        description: Version bump
+        required: true
         type: choice
+        default: minor
         options:
           - patch
           - minor
           - major
-        default: 'minor'
 
 jobs:
   build-ios:
-    name: 🎉 iOS Build
     runs-on: macos-latest
+
     permissions:
       contents: write
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout Repository
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Bump version & create tag
-        id: bump
+      - name: Create Version Tag
+        id: version
+        shell: bash
         run: |
           LATEST_TAG=$(git tag --sort=-v:refname | head -n 1)
+
           if [ -z "$LATEST_TAG" ]; then
-            MAJOR=0; MINOR=1; PATCH=0
+            MAJOR=0
+            MINOR=1
+            PATCH=0
           else
             VERSION="${LATEST_TAG#v}"
             IFS='.' read -r MAJOR MINOR PATCH <<< "$VERSION"
           fi
-          case "${{ inputs.bump }}" in
-            major) MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0 ;;
-            minor) MINOR=$((MINOR + 1)); PATCH=0 ;;
-            patch) PATCH=$((PATCH + 1)) ;;
+
+          case "${{ github.event.inputs.bump }}" in
+            major)
+              MAJOR=$((MAJOR + 1))
+              MINOR=0
+              PATCH=0
+              ;;
+            minor)
+              MINOR=$((MINOR + 1))
+              PATCH=0
+              ;;
+            patch)
+              PATCH=$((PATCH + 1))
+              ;;
           esac
+
           NEW_TAG="v${MAJOR}.${MINOR}.${PATCH}"
-          echo "new_tag=$NEW_TAG" >> "$GITHUB_OUTPUT"
+
+          echo "tag=$NEW_TAG" >> "$GITHUB_OUTPUT"
+
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
+
           git tag "$NEW_TAG"
           git push origin "$NEW_TAG"
 
-      - uses: subosito/flutter-action@v2
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
         with:
-          channel: 'stable'
-          architecture: x64
+          channel: stable
 
-      - run: flutter pub get
+      - name: Flutter Pub Get
+        run: flutter pub get
 
-      - run: pod repo update
+      - name: Install CocoaPods
         working-directory: ios
-
-      # Install Ruby helper gem to manipulate Xcode project safely on the cloud Mac
-      - name: Install XcodeProj Ruby Gem
-        run: sudo gem install xcodeproj
-
-      # Run the configuration generator script to add the watch target on the fly
-      - name: Generate Watch Target Configuration
-        run: ruby scripts/add_watch.rb
-
-      # Build the iOS release bundle (now includes the watch target automatically!)
-      - name: Build iOS Release
-        run: flutter build ios --release --no-codesign --verbose
-
-      - name: Locate Build Artifacts
         run: |
-          echo "Checking build directory contents:"
-          ls -la build/ios/ || echo "build/ios does not exist"
-          ls -la build/ios/iphoneos/ || echo "build/ios/iphoneos/ does not exist"
+          pod repo update
+          pod install
 
-      - name: Package App with Watch Payload
+      - name: Install XcodeProj
         run: |
-          cd ios
-          if [ ! -d "../build/ios/iphoneos" ]; then
-            echo "Error: build/ios/iphoneos directory does not exist!"
-            exit 1
-          fi
+          sudo gem install xcodeproj
 
-          mkdir -p Payload
-          
-          if [ -d "../build/ios/iphoneos/Runner.app" ]; then
-            cp -r ../build/ios/iphoneos/Runner.app Payload/
-          else
-            echo "Error: Runner.app not found in build output!"
-            exit 1
-          fi
+      - name: Generate Watch Target
+        run: |
+          ruby scripts/add_watch.rb
+        continue-on-error: true
 
-          if [ -d "../build/ios/iphoneos/WaypointWatch.app" ]; then
-            mkdir -p Payload/Runner.app/Watch
-            cp -r ../build/ios/iphoneos/WaypointWatch.app Payload/Runner.app/Watch/
-          fi
+      - name: Dump Project File
+        run: |
+          cp ios/Runner.xcodeproj/project.pbxproj generated-project.pbxproj
 
-          zip -qq -r -9 FlutterIpaExport.ipa Payload
-          # Move the IPA back to the root directory for easy access
-          mv FlutterIpaExport.ipa ../
+      - name: Upload Project File
+        uses: actions/upload-artifact@v4
+        with:
+          name: generated-project-pbxproj
+          path: generated-project.pbxproj
+
+      - name: List Xcode Targets
+        run: |
+          xcodebuild -list -project ios/Runner.xcodeproj || true
+
+      - name: Search For Watch Target
+        run: |
+          grep -n "WaypointWatch" ios/Runner.xcodeproj/project.pbxproj || true
+
+      - name: Build iOS
+        id: build
+        continue-on-error: true
+        run: |
+          flutter build ios --release --no-codesign --verbose
+
+      - name: Upload Build Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-debug-files
+          path: |
+            ios/Runner.xcodeproj/project.pbxproj
+            generated-project.pbxproj
+
+      - name: Fail Build If Flutter Failed
+        if: steps.build.outcome == 'failure'
+        run: exit 1
+
+      - name: Verify Build Output
+        run: |
+          ls -la build/ios/iphoneos
+
+      - name: Create IPA
+        run: |
+          mkdir Payload
+
+          cp -R build/ios/iphoneos/Runner.app Payload/
+
+          cd Payload
+          zip -r ../MindPalace.ipa .
           cd ..
 
-      - name: Upload to release
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa
+          path: MindPalace.ipa
+
+      - name: Publish Release
         uses: svenstaro/upload-release-action@v2
         with:
           repo_token: ${{ secrets.GITHUB_TOKEN }}
-          file: FlutterIpaExport.ipa
-          tag: ${{ steps.bump.outputs.new_tag }}
+          file: MindPalace.ipa
+          tag: ${{ steps.version.outputs.tag }}
           overwrite: true
-          body: "Release ${{ steps.bump.outputs.new_tag }} with Apple Watch Support"
+          body: |
+            Release ${{ steps.version.outputs.tag }}
