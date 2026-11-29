@@ -15,7 +15,6 @@ on:
 
 jobs:
   build-ios:
-    name: Build iOS IPA
     runs-on: macos-latest
 
     permissions:
@@ -34,27 +33,27 @@ jobs:
           LATEST_TAG=$(git tag --sort=-v:refname | head -n 1)
 
           if [ -z "$LATEST_TAG" ]; then
-              MAJOR=0
-              MINOR=1
-              PATCH=0
+            MAJOR=0
+            MINOR=1
+            PATCH=0
           else
-              VERSION="${LATEST_TAG#v}"
-              IFS='.' read -r MAJOR MINOR PATCH <<< "$VERSION"
+            VERSION="${LATEST_TAG#v}"
+            IFS='.' read -r MAJOR MINOR PATCH <<< "$VERSION"
           fi
 
           case "${{ github.event.inputs.bump }}" in
-              major)
-                  MAJOR=$((MAJOR + 1))
-                  MINOR=0
-                  PATCH=0
-                  ;;
-              minor)
-                  MINOR=$((MINOR + 1))
-                  PATCH=0
-                  ;;
-              patch)
-                  PATCH=$((PATCH + 1))
-                  ;;
+            major)
+              MAJOR=$((MAJOR + 1))
+              MINOR=0
+              PATCH=0
+              ;;
+            minor)
+              MINOR=$((MINOR + 1))
+              PATCH=0
+              ;;
+            patch)
+              PATCH=$((PATCH + 1))
+              ;;
           esac
 
           NEW_TAG="v${MAJOR}.${MINOR}.${PATCH}"
@@ -81,8 +80,50 @@ jobs:
           pod repo update
           pod install
 
+      - name: Install XcodeProj
+        run: |
+          sudo gem install xcodeproj
+
+      - name: Generate Watch Target
+        run: |
+          ruby scripts/add_watch.rb
+
+      - name: Dump Project File
+        run: |
+          cp ios/Runner.xcodeproj/project.pbxproj generated-project.pbxproj
+
+      - name: Upload Project File
+        uses: actions/upload-artifact@v4
+        with:
+          name: generated-project-pbxproj
+          path: generated-project.pbxproj
+
+      - name: List Xcode Targets
+        run: |
+          xcodebuild -list -project ios/Runner.xcodeproj || true
+
+      - name: Search For Watch Target
+        run: |
+          grep -n "WaypointWatch" ios/Runner.xcodeproj/project.pbxproj || true
+
       - name: Build iOS
-        run: flutter build ios --release --no-codesign
+        id: build
+        continue-on-error: true
+        run: |
+          flutter build ios --release --no-codesign --verbose
+
+      - name: Upload Build Logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-debug-files
+          path: |
+            ios/Runner.xcodeproj/project.pbxproj
+            generated-project.pbxproj
+
+      - name: Fail Build If Flutter Failed
+        if: steps.build.outcome == 'failure'
+        run: exit 1
 
       - name: Verify Build Output
         run: |
