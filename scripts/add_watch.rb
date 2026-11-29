@@ -42,21 +42,23 @@ unless project.targets.any? { |t| t.name == 'WaypointWatch' }
     end
   end
 
-  # Link target dependency and embed watch content into Runner
+  # Link target dependency and safely embed watch content into Runner without creating cycles
   runner_target = project.targets.find { |t| t.name == 'Runner' }
   if runner_target
     runner_target.add_dependency(watch_target)
     
-    embed_phase = runner_target.new_copy_files_build_phase('Embed Watch Content')
-    embed_phase.dst_subfolder_spec = '16'
-    embed_phase.dst_path = '$(CONTENTS_FOLDER_PATH)/Watch'
-    
-    build_file = embed_phase.add_file_reference(watch_target.product_reference)
-    build_file.settings = { 'ATTRIBUTES' => ['RemoveHeadersOnCopy'] }
+    unless runner_target.copy_files_build_phases.any? { |p| p.name == 'Embed Watch Content' }
+      embed_phase = runner_target.new_copy_files_build_phase('Embed Watch Content')
+      embed_phase.dst_subfolder_spec = '16'
+      embed_phase.dst_path = '$(CONTENTS_FOLDER_PATH)/Watch'
+      
+      build_file = embed_phase.add_file_reference(watch_target.product_reference)
+      build_file.settings = { 'ATTRIBUTES' => ['RemoveHeadersOnCopy'] }
+    end
   end
 
   project.save
-  puts "Successfully updated project.pbxproj with fixed watchOS paths!"
+  puts "Successfully updated project.pbxproj with fixed watchOS paths and safe embedding!"
 else
   puts "WaypointWatch target already exists."
 end
