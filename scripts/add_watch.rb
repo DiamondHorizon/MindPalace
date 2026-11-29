@@ -6,15 +6,17 @@ project = Xcodeproj::Project.open(project_path)
 unless project.targets.any? { |t| t.name == 'WaypointWatch' }
   puts "Adding WaypointWatch target programmatically..."
   
-  # Use standard :application target type with :watchos platform to prevent missing productTypeIdentifier errors
+  # Create the watchOS application target
   watch_target = project.new_target(:application, 'WaypointWatch', :watchos, '10.0')
   
-  # Configure build settings for the watch target
+  # Configure build settings explicitly to avoid missing parameters
   watch_target.build_configurations.each do |config|
+    config.build_settings['PRODUCT_NAME'] = 'WaypointWatch'
     config.build_settings['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.example.mindpalace.watchkitapp'
     config.build_settings['INFOPLIST_FILE'] = 'WaypointWatch/Info.plist'
     config.build_settings['WATCHOS_DEPLOYMENT_TARGET'] = '10.0'
     config.build_settings['TARGETED_DEVICE_FAMILY'] = '4'
+    config.build_settings['SWIFT_VERSION'] = '5.0'
     config.build_settings['CODE_SIGN_STYLE'] = 'Automatic'
   end
 
@@ -34,7 +36,7 @@ unless project.targets.any? { |t| t.name == 'WaypointWatch' }
   end
 
   project.save
-  puts "Successfully updated project.pbxproj for watchOS target!"
+  puts "Successfully updated project.pbxproj with proper watchOS build settings!"
 else
   puts "WaypointWatch target already exists."
 end
