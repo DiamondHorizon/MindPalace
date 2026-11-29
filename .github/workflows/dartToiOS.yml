@@ -62,6 +62,9 @@ jobs:
       - name: Generate Watch Target Configuration
         run: ruby scripts/add_watch.rb
 
+      - name: Clean Xcode DerivedData
+        run: rm -rf ~/Library/Developer/Xcode/DerivedData
+
       - name: Build iOS Release
         run: flutter build ios --release --no-codesign --verbose
 
