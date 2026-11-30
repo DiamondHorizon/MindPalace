@@ -6,10 +6,10 @@ project = Xcodeproj::Project.open(project_path)
 unless project.targets.any? { |t| t.name == 'WaypointWatch' }
   puts "Adding WaypointWatch target programmatically..."
   
-  # Create watchOS application target
+  # Create watchOS application target using the explicit WatchKit 2 product type
   watch_target = project.new_target(:application, 'WaypointWatch', :watchos, '10.0')
+  watch_target.product_type = 'com.apple.product-type.application.watchapp2'
   
-  # Configure watch build settings correctly
   watch_target.build_configurations.each do |config|
     config.build_settings['PRODUCT_NAME'] = 'WaypointWatch'
     config.build_settings['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.example.mindpalace.watchkitapp'
@@ -20,17 +20,13 @@ unless project.targets.any? { |t| t.name == 'WaypointWatch' }
     config.build_settings['CODE_SIGN_STYLE'] = 'Automatic'
     config.build_settings['SUPPORTED_PLATFORMS'] = 'watchos watchsimulator'
     config.build_settings['SDKROOT'] = 'watchos'
-    
-    # Disable strict pointer ownership checks that break mobile_scanner compilation
     config.build_settings['CLANG_WARN_STRICT_PROTOTYPES'] = 'NO'
     config.build_settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
   end
 
-  # Create group relative correctly from ios/ folder
   watch_group = project.main_group.find_subpath('WaypointWatch', true)
   watch_group.set_source_tree('<group>')
   
-  # Scan files from the correct relative path: ios/WaypointWatch
   Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
     next if File.directory?(file_path)
     relative_path = file_path.sub(/^ios\//, '')
@@ -41,14 +37,13 @@ unless project.targets.any? { |t| t.name == 'WaypointWatch' }
     end
   end
 
-  # Link target dependency to Runner so it compiles during the build
   runner_target = project.targets.find { |t| t.name == 'Runner' }
   if runner_target
     runner_target.add_dependency(watch_target)
   end
 
   project.save
-  puts "Successfully updated project.pbxproj with clean watchOS target configuration!"
+  puts "Successfully updated project.pbxproj with WatchKit 2 product type!"
 else
   puts "WaypointWatch target already exists."
 end
