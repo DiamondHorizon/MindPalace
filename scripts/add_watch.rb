@@ -13,13 +13,12 @@ if watch_target.nil?
   runner_target = project.targets.find { |t| t.name == 'Runner' }
   runner_target.add_dependency(watch_target) if runner_target
 else
-  puts "WaypointWatch target exists. Refreshing configuration and build phases..."
+  puts "Refreshing WaypointWatch target configuration and build phases..."
   watch_target.source_build_phase.files.to_a.each do |file|
     watch_target.source_build_phase.remove_file_reference(file.file_ref)
   end
 end
 
-# Apply build settings universally on every run so SKIP_INSTALL = YES is never missed
 watch_target.build_configurations.each do |config|
   config.build_settings['PRODUCT_NAME'] = 'WaypointWatch'
   config.build_settings['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.example.mindpalace.watchkitapp'
@@ -30,12 +29,10 @@ watch_target.build_configurations.each do |config|
   config.build_settings['CODE_SIGN_STYLE'] = 'Automatic'
   config.build_settings['SUPPORTED_PLATFORMS'] = 'watchos watchsimulator'
   config.build_settings['SDKROOT'] = 'watchos'
-  
-  # CRITICAL: Forces Xcode to treat this as an embedded dependency, eliminating the conflict
   config.build_settings['SKIP_INSTALL'] = 'YES'
   
-  config.build_settings['ARCHS'] = '$(ARCHS_STANDARD)'
-  config.build_settings['EXCLUDED_ARCHS'] = 'arm64_32 i386 x86_64'
+  # Removed explicit ARCHS and EXCLUDED_ARCHS overrides to let Xcode handle slice generation natively
+  
   config.build_settings['CLANG_WARN_STRICT_PROTOTYPES'] = 'NO'
   config.build_settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
 end
@@ -59,4 +56,4 @@ Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
 end
 
 project.save
-puts "Successfully synchronized WaypointWatch settings and build phases!"
+puts "Successfully cleaned and synced WaypointWatch configuration!"
