@@ -31,11 +31,11 @@ watch_target.build_configurations.each do |config|
   config.build_settings['CODE_SIGN_STYLE'] = 'Automatic'
   config.build_settings['SUPPORTED_PLATFORMS'] = 'watchos watchsimulator'
   config.build_settings['SDKROOT'] = 'watchos'
-  
-  # CRITICAL: SKIP_INSTALL must be YES so it compiles as an embedded sub-product
   config.build_settings['SKIP_INSTALL'] = 'YES'
   
-  # Ensure clean single architecture compilation without colliding universal binary tasks
+  # Route build products into the standard build directory to prevent conflicting tasks
+  config.build_settings['CONFIGURATION_BUILD_DIR'] = '$(BUILD_DIR)/$(CONFIGURATION)$(EFFECTIVE_PLATFORM_NAME)'
+  
   config.build_settings['ARCHS'] = 'arm64'
   config.build_settings['ONLY_ACTIVE_ARCH'] = 'NO'
   config.build_settings['APP_INTENTS_ENABLE_METADATA_EXTRACTION'] = 'NO'
@@ -63,4 +63,4 @@ Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
 end
 
 project.save
-puts "Successfully reconfigured WaypointWatch with non-colliding build settings!"
+puts "Successfully synchronized WaypointWatch build output directory!"
