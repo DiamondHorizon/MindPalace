@@ -22,6 +22,9 @@
 	<string>1</string>
 	<key>WKCompanionAppBundleIdentifier</key>
 	<string>com.example.mindpalace</string>
+	<!-- ADD THIS REQUIRED KEY -->
+	<key>WKWatchKitApp</key>
+	<true/>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
