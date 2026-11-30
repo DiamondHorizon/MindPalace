@@ -8,8 +8,6 @@ watch_target = project.targets.find { |t| t.name == 'WaypointWatch' }
 if watch_target.nil?
   puts "Adding WaypointWatch target programmatically..."
   watch_target = project.new_target(:application, 'WaypointWatch', :watchos, '10.0')
-  watch_target.product_type = 'com.apple.product-type.application.watchapp2'
-
   runner_target = project.targets.find { |t| t.name == 'Runner' }
   runner_target.add_dependency(watch_target) if runner_target
 else
@@ -19,6 +17,7 @@ else
   end
 end
 
+# Use the standard watch app extension type to prevent duplicate linker/arch copy tasks
 watch_target.product_type = 'com.apple.product-type.application.watchapp2'
 
 watch_target.build_configurations.each do |config|
@@ -32,15 +31,16 @@ watch_target.build_configurations.each do |config|
   config.build_settings['SUPPORTED_PLATFORMS'] = 'watchos watchsimulator'
   config.build_settings['SDKROOT'] = 'watchos'
   
-  # Allow the install phase to manage the product cleanly
-  config.build_settings['SKIP_INSTALL'] = 'NO'
+  config.build_settings['SKIP_INSTALL'] = 'YES'
   
-  # Prevent architecture build clashes
-  config.build_settings['EXCLUDED_ARCHS[sdk=watchos*]'] = 'i386 x86_64'
+  # Strip out multi-arch preservation variables that trigger the duplicate task error
+  config.build_settings.delete('SUPPORTS_MACCATALYST')
+  config.build_settings['CODE_SIGN_ENTITLEMENTS'] = ''
+  
   config.build_settings['ARCHS'] = 'arm64'
   config.build_settings['ONLY_ACTIVE_ARCH'] = 'NO'
-  
   config.build_settings['APP_INTENTS_ENABLE_METADATA_EXTRACTION'] = 'NO'
+  
   config.build_settings['CLANG_WARN_STRICT_PROTOTYPES'] = 'NO'
   config.build_settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
 end
@@ -64,4 +64,4 @@ Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
 end
 
 project.save
-puts "Successfully cleaned WaypointWatch build settings!"
+puts "Successfully updated WaypointWatch build settings to prevent duplication!"
