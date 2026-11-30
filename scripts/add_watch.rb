@@ -9,33 +9,35 @@ if watch_target.nil?
   puts "Adding WaypointWatch target programmatically..."
   watch_target = project.new_target(:application, 'WaypointWatch', :watchos, '10.0')
   watch_target.product_type = 'com.apple.product-type.application.watchapp2'
-  
-  watch_target.build_configurations.each do |config|
-    config.build_settings['PRODUCT_NAME'] = 'WaypointWatch'
-    config.build_settings['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.example.mindpalace.watchkitapp'
-    config.build_settings['INFOPLIST_FILE'] = 'WaypointWatch/Info.plist'
-    config.build_settings['WATCHOS_DEPLOYMENT_TARGET'] = '10.0'
-    config.build_settings['TARGETED_DEVICE_FAMILY'] = '4'
-    config.build_settings['SWIFT_VERSION'] = '5.0'
-    config.build_settings['CODE_SIGN_STYLE'] = 'Automatic'
-    config.build_settings['SUPPORTED_PLATFORMS'] = 'watchos watchsimulator'
-    config.build_settings['SDKROOT'] = 'watchos'
-    
-    # Keep SKIP_INSTALL as YES to prevent standalone archive collision tasks
-    config.build_settings['SKIP_INSTALL'] = 'YES'
-    
-    config.build_settings['ARCHS'] = '$(ARCHS_STANDARD)'
-    config.build_settings['EXCLUDED_ARCHS'] = 'arm64_32 i386 x86_64'
-    config.build_settings['CLANG_WARN_STRICT_PROTOTYPES'] = 'NO'
-    config.build_settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
-  end
 
   runner_target = project.targets.find { |t| t.name == 'Runner' }
   runner_target.add_dependency(watch_target) if runner_target
 else
+  puts "WaypointWatch target exists. Refreshing configuration and build phases..."
   watch_target.source_build_phase.files.to_a.each do |file|
     watch_target.source_build_phase.remove_file_reference(file.file_ref)
   end
+end
+
+# Apply build settings universally on every run so SKIP_INSTALL = YES is never missed
+watch_target.build_configurations.each do |config|
+  config.build_settings['PRODUCT_NAME'] = 'WaypointWatch'
+  config.build_settings['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.example.mindpalace.watchkitapp'
+  config.build_settings['INFOPLIST_FILE'] = 'WaypointWatch/Info.plist'
+  config.build_settings['WATCHOS_DEPLOYMENT_TARGET'] = '10.0'
+  config.build_settings['TARGETED_DEVICE_FAMILY'] = '4'
+  config.build_settings['SWIFT_VERSION'] = '5.0'
+  config.build_settings['CODE_SIGN_STYLE'] = 'Automatic'
+  config.build_settings['SUPPORTED_PLATFORMS'] = 'watchos watchsimulator'
+  config.build_settings['SDKROOT'] = 'watchos'
+  
+  # CRITICAL: Forces Xcode to treat this as an embedded dependency, eliminating the conflict
+  config.build_settings['SKIP_INSTALL'] = 'YES'
+  
+  config.build_settings['ARCHS'] = '$(ARCHS_STANDARD)'
+  config.build_settings['EXCLUDED_ARCHS'] = 'arm64_32 i386 x86_64'
+  config.build_settings['CLANG_WARN_STRICT_PROTOTYPES'] = 'NO'
+  config.build_settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
 end
 
 watch_group = project.main_group.find_subpath('WaypointWatch', true)
@@ -57,4 +59,4 @@ Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
 end
 
 project.save
-puts "Successfully configured embeddable build phases for WaypointWatch!"
+puts "Successfully synchronized WaypointWatch settings and build phases!"
