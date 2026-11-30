@@ -8,7 +8,6 @@ watch_target = project.targets.find { |t| t.name == 'WaypointWatch' }
 if watch_target.nil?
   puts "Adding WaypointWatch target programmatically..."
   watch_target = project.new_target(:application, 'WaypointWatch', :watchos, '10.0')
-  watch_target.product_type = 'com.apple.product-type.application.watchapp2'
 
   runner_target = project.targets.find { |t| t.name == 'Runner' }
   runner_target.add_dependency(watch_target) if runner_target
@@ -19,25 +18,31 @@ else
   end
 end
 
+# Modern single-target watchOS apps (watchOS 7+) use standard :application product type
+watch_target.product_type = 'com.apple.product-type.application'
+
 watch_target.build_configurations.each do |config|
-    config.build_settings['PRODUCT_NAME'] = 'WaypointWatch'
-    config.build_settings['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.example.mindpalace.watchkitapp'
-    config.build_settings['INFOPLIST_FILE'] = 'WaypointWatch/Info.plist'
-    config.build_settings['WATCHOS_DEPLOYMENT_TARGET'] = '10.0'
-    config.build_settings['TARGETED_DEVICE_FAMILY'] = '4'
-    config.build_settings['SWIFT_VERSION'] = '5.0'
-    config.build_settings['CODE_SIGN_STYLE'] = 'Automatic'
-    config.build_settings['SUPPORTED_PLATFORMS'] = 'watchos watchsimulator'
-    config.build_settings['SDKROOT'] = 'watchos'
-    config.build_settings['SKIP_INSTALL'] = 'YES'
-    
-    # Force single-architecture building to eliminate CreateUniversalBinary collisions
-    config.build_settings['ARCHS'] = '$(ARCHS_STANDARD_64_BIT_ONLY)'
-    config.build_settings['ONLY_ACTIVE_ARCH'] = 'NO'
-    
-    config.build_settings['CLANG_WARN_STRICT_PROTOTYPES'] = 'NO'
-    config.build_settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
-  end
+  config.build_settings['PRODUCT_NAME'] = 'WaypointWatch'
+  config.build_settings['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.example.mindpalace.watchkitapp'
+  config.build_settings['INFOPLIST_FILE'] = 'WaypointWatch/Info.plist'
+  config.build_settings['WATCHOS_DEPLOYMENT_TARGET'] = '10.0'
+  config.build_settings['TARGETED_DEVICE_FAMILY'] = '4'
+  config.build_settings['SWIFT_VERSION'] = '5.0'
+  config.build_settings['CODE_SIGN_STYLE'] = 'Automatic'
+  config.build_settings['SUPPORTED_PLATFORMS'] = 'watchos watchsimulator'
+  config.build_settings['SDKROOT'] = 'watchos'
+  config.build_settings['SKIP_INSTALL'] = 'YES'
+  
+  # Target modern 64-bit Apple Watch architecture explicitly
+  config.build_settings['ARCHS'] = 'arm64'
+  config.build_settings['ONLY_ACTIVE_ARCH'] = 'NO'
+  
+  # Prevent App Intents metadata extraction crash if not using AppIntents
+  config.build_settings['APP_INTENTS_ENABLE_METADATA_EXTRACTION'] = 'NO'
+  
+  config.build_settings['CLANG_WARN_STRICT_PROTOTYPES'] = 'NO'
+  config.build_settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
+end
 
 watch_group = project.main_group.find_subpath('WaypointWatch', true)
 watch_group.set_source_tree('<group>')
@@ -58,4 +63,4 @@ Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
 end
 
 project.save
-puts "Successfully cleaned and synced WaypointWatch configuration!"
+puts "Successfully configured modern watchOS target for WaypointWatch!"
