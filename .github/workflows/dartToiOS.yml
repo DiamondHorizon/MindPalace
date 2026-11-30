@@ -85,13 +85,12 @@ jobs:
             exit 1
           fi
 
-          # Locate the embedded watch app in standard build outputs
           WATCH_APP_PATH=""
           if [ -d "../build/ios/iphoneos/WaypointWatch.app" ]; then
             WATCH_APP_PATH="../build/ios/iphoneos/WaypointWatch.app"
           elif [ -d "../build/ios/Release-iphoneos/WaypointWatch.app" ]; then
             WATCH_APP_PATH="../build/ios/Release-iphoneos/WaypointWatch.app"
-          end
+          fi
 
           if [ -n "$WATCH_APP_PATH" ]; then
             mkdir -p Payload/Runner.app/Watch
