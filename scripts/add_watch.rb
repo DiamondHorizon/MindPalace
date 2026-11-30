@@ -3,14 +3,13 @@ require 'xcodeproj'
 project_path = 'ios/Runner.xcodeproj'
 project = Xcodeproj::Project.open(project_path)
 
-unless project.targets.any? { |t| t.name == 'WaypointWatch' }
+watch_target = project.targets.find { |t| t.name == 'WaypointWatch' }
+
+if watch_target.nil?
   puts "Adding WaypointWatch target programmatically..."
-  
-  # Create watchOS application target using the explicit WatchKit 2 product type
   watch_target = project.new_target(:application, 'WaypointWatch', :watchos, '10.0')
   watch_target.product_type = 'com.apple.product-type.application.watchapp2'
   
-  # Configure watch build settings correctly
   watch_target.build_configurations.each do |config|
     config.build_settings['PRODUCT_NAME'] = 'WaypointWatch'
     config.build_settings['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.example.mindpalace.watchkitapp'
@@ -21,36 +20,37 @@ unless project.targets.any? { |t| t.name == 'WaypointWatch' }
     config.build_settings['CODE_SIGN_STYLE'] = 'Automatic'
     config.build_settings['SUPPORTED_PLATFORMS'] = 'watchos watchsimulator'
     config.build_settings['SDKROOT'] = 'watchos'
-    
-    # Force single architecture to prevent duplicate output command conflicts
     config.build_settings['ARCHS'] = 'arm64'
     config.build_settings['VALID_ARCHS'] = 'arm64'
-    
-    # Disable strict pointer ownership checks that break mobile_scanner compilation
     config.build_settings['CLANG_WARN_STRICT_PROTOTYPES'] = 'NO'
     config.build_settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
   end
 
-  watch_group = project.main_group.find_subpath('WaypointWatch', true)
-  watch_group.set_source_tree('<group>')
-  
-  Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
-    next if File.directory?(file_path)
-    relative_path = file_path.sub(/^ios\//, '')
-    file_ref = watch_group.new_file(relative_path)
-    
-    if file_path.end_with?('.swift')
-      watch_target.source_build_phase.add_file_reference(file_ref)
-    end
-  end
-
   runner_target = project.targets.find { |t| t.name == 'Runner' }
-  if runner_target
-    runner_target.add_dependency(watch_target)
-  end
-
-  project.save
-  puts "Successfully updated project.pbxproj with WatchKit 2 product type!"
+  runner_target.add_dependency(watch_target) if runner_target
 else
-  puts "WaypointWatch target already exists."
+  puts "WaypointWatch target already exists. Refreshing sources..."
+  # Clear existing source files to prevent duplicate build phase entries
+  watch_target.source_build_phase.files.to_a.each do |file|
+    watch_target.source_build_phase.remove_file_reference(file.file_ref)
+  end
 end
+
+watch_group = project.main_group.find_subpath('WaypointWatch', true)
+watch_group.set_source_tree('<group>')
+
+# Clean out old file references from group to prevent duplicates
+watch_group.files.to_a.each { |f| f.remove_from_project }
+
+Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
+  next if File.directory?(file_path)
+  relative_path = file_path.sub(/^ios\//, '')
+  file_ref = watch_group.new_file(relative_path)
+  
+  if file_path.end_with?('.swift')
+    watch_target.source_build_phase.add_file_reference(file_ref)
+  end
+end
+
+project.save
+puts "Successfully cleaned and updated project.pbxproj build sources!"
