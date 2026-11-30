@@ -21,6 +21,11 @@ if watch_target.nil?
     config.build_settings['SUPPORTED_PLATFORMS'] = 'watchos watchsimulator'
     config.build_settings['SDKROOT'] = 'watchos'
     config.build_settings['SKIP_INSTALL'] = 'NO'
+    
+    # Force single-architecture build to prevent universal binary collision tasks
+    config.build_settings['ARCHS'] = '$(ARCHS_STANDARD)'
+    config.build_settings['EXCLUDED_ARCHS'] = 'arm64_32 i386 x86_64'
+    
     config.build_settings['CLANG_WARN_STRICT_PROTOTYPES'] = 'NO'
     config.build_settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
   end
