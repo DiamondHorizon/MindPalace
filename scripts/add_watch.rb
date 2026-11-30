@@ -23,21 +23,20 @@ if watch_target.nil?
     config.build_settings['SKIP_INSTALL'] = 'NO'
     config.build_settings['ARCHS'] = '$(ARCHS_STANDARD)'
     config.build_settings['EXCLUDED_ARCHS'] = 'arm64_32 i386 x86_64'
-    
-    # Isolate product build path to prevent multiple commands from writing to the same location
     config.build_settings['CONFIGURATION_BUILD_DIR'] = '$(BUILD_DIR)/$(CONFIGURATION)-watchos'
-    
     config.build_settings['CLANG_WARN_STRICT_PROTOTYPES'] = 'NO'
     config.build_settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
   end
 
   runner_target = project.targets.find { |t| t.name == 'Runner' }
   runner_target.add_dependency(watch_target) if runner_target
-end
-
-# Clear out existing source build phase files completely to avoid duplicates
-watch_target.source_build_phase.files.to_a.each do |file|
-  watch_target.source_build_phase.remove_file_reference(file.file_ref)
+else
+  # Clear existing products and build phase entries to prevent duplicate linking tasks
+  watch_target.source_build_phase.files.to_a.each do |file|
+    watch_target.source_build_phase.remove_file_reference(file.file_ref)
+  end
+  watch_target.product_reference&.remove_from_project
+  watch_target.product_reference = project.products_group.new_file('WaypointWatch.app')
 end
 
 watch_group = project.main_group.find_subpath('WaypointWatch', true)
@@ -46,7 +45,7 @@ watch_group.set_source_tree('<group>')
 # Clear old file references from the project group
 watch_group.files.to_a.each { |f| f.remove_from_project }
 
-# Add swift files uniquely
+# Add files cleanly with unique checks
 added_files = Set.new
 Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
   next if File.directory?(file_path)
@@ -62,4 +61,4 @@ Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
 end
 
 project.save
-puts "Successfully configured isolated build paths for WaypointWatch!"
+puts "Successfully cleaned and deduplicated WaypointWatch product references!"
