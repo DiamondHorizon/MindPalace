@@ -20,22 +20,24 @@ else
 end
 
 watch_target.build_configurations.each do |config|
-  config.build_settings['PRODUCT_NAME'] = 'WaypointWatch'
-  config.build_settings['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.example.mindpalace.watchkitapp'
-  config.build_settings['INFOPLIST_FILE'] = 'WaypointWatch/Info.plist'
-  config.build_settings['WATCHOS_DEPLOYMENT_TARGET'] = '10.0'
-  config.build_settings['TARGETED_DEVICE_FAMILY'] = '4'
-  config.build_settings['SWIFT_VERSION'] = '5.0'
-  config.build_settings['CODE_SIGN_STYLE'] = 'Automatic'
-  config.build_settings['SUPPORTED_PLATFORMS'] = 'watchos watchsimulator'
-  config.build_settings['SDKROOT'] = 'watchos'
-  config.build_settings['SKIP_INSTALL'] = 'YES'
-  
-  # Removed explicit ARCHS and EXCLUDED_ARCHS overrides to let Xcode handle slice generation natively
-  
-  config.build_settings['CLANG_WARN_STRICT_PROTOTYPES'] = 'NO'
-  config.build_settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
-end
+    config.build_settings['PRODUCT_NAME'] = 'WaypointWatch'
+    config.build_settings['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.example.mindpalace.watchkitapp'
+    config.build_settings['INFOPLIST_FILE'] = 'WaypointWatch/Info.plist'
+    config.build_settings['WATCHOS_DEPLOYMENT_TARGET'] = '10.0'
+    config.build_settings['TARGETED_DEVICE_FAMILY'] = '4'
+    config.build_settings['SWIFT_VERSION'] = '5.0'
+    config.build_settings['CODE_SIGN_STYLE'] = 'Automatic'
+    config.build_settings['SUPPORTED_PLATFORMS'] = 'watchos watchsimulator'
+    config.build_settings['SDKROOT'] = 'watchos'
+    config.build_settings['SKIP_INSTALL'] = 'YES'
+    
+    # Force single-architecture building to eliminate CreateUniversalBinary collisions
+    config.build_settings['ARCHS'] = '$(ARCHS_STANDARD_64_BIT_ONLY)'
+    config.build_settings['ONLY_ACTIVE_ARCH'] = 'NO'
+    
+    config.build_settings['CLANG_WARN_STRICT_PROTOTYPES'] = 'NO'
+    config.build_settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
+  end
 
 watch_group = project.main_group.find_subpath('WaypointWatch', true)
 watch_group.set_source_tree('<group>')
