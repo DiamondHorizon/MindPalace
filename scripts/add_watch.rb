@@ -32,16 +32,15 @@ watch_target.build_configurations.each do |config|
   config.build_settings['SUPPORTED_PLATFORMS'] = 'watchos watchsimulator'
   config.build_settings['SDKROOT'] = 'watchos'
   
-  config.build_settings['SKIP_INSTALL'] = 'YES'
+  # Allow the install phase to manage the product cleanly
+  config.build_settings['SKIP_INSTALL'] = 'NO'
   
-  # Prevent CopyAndPreserveArchs task duplication collision
-  config.build_settings['COPY_PHASE_STRIP'] = 'NO'
-  config.build_settings['SUPPORTED_PLATFORMS'] = 'watchos'
-  
+  # Prevent architecture build clashes
+  config.build_settings['EXCLUDED_ARCHS[sdk=watchos*]'] = 'i386 x86_64'
   config.build_settings['ARCHS'] = 'arm64'
   config.build_settings['ONLY_ACTIVE_ARCH'] = 'NO'
-  config.build_settings['APP_INTENTS_ENABLE_METADATA_EXTRACTION'] = 'NO'
   
+  config.build_settings['APP_INTENTS_ENABLE_METADATA_EXTRACTION'] = 'NO'
   config.build_settings['CLANG_WARN_STRICT_PROTOTYPES'] = 'NO'
   config.build_settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
 end
