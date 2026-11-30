@@ -31,10 +31,11 @@ watch_target.build_configurations.each do |config|
   config.build_settings['CODE_SIGN_STYLE'] = 'Automatic'
   config.build_settings['SUPPORTED_PLATFORMS'] = 'watchos watchsimulator'
   config.build_settings['SDKROOT'] = 'watchos'
+  
+  # CRITICAL: Keep SKIP_INSTALL as YES
   config.build_settings['SKIP_INSTALL'] = 'YES'
   
-  # Route build products into the standard build directory to prevent conflicting tasks
-  config.build_settings['CONFIGURATION_BUILD_DIR'] = '$(BUILD_DIR)/$(CONFIGURATION)$(EFFECTIVE_PLATFORM_NAME)'
+  # REMOVED CONFIGURATION_BUILD_DIR to prevent task write collisions
   
   config.build_settings['ARCHS'] = 'arm64'
   config.build_settings['ONLY_ACTIVE_ARCH'] = 'NO'
