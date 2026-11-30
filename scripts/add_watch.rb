@@ -7,7 +7,9 @@ watch_target = project.targets.find { |t| t.name == 'WaypointWatch' }
 
 if watch_target.nil?
   puts "Adding WaypointWatch target programmatically..."
-  watch_target = project.new_target(:application, 'WaypointWatch', :watchos, '10.0')
+  # Use watch_2_extension to avoid conflicting watchapp2 application copy phases
+  watch_target = project.new_target(:watch_2_extension, 'WaypointWatch', :watchos, '10.0')
+
   runner_target = project.targets.find { |t| t.name == 'Runner' }
   runner_target.add_dependency(watch_target) if runner_target
 else
@@ -17,8 +19,7 @@ else
   end
 end
 
-# Use the standard watch app extension type to prevent duplicate linker/arch copy tasks
-watch_target.product_type = 'com.apple.product-type.application.watchapp2'
+watch_target.product_type = 'com.apple.product-type.watchkit2-extension'
 
 watch_target.build_configurations.each do |config|
   config.build_settings['PRODUCT_NAME'] = 'WaypointWatch'
@@ -32,8 +33,6 @@ watch_target.build_configurations.each do |config|
   config.build_settings['SDKROOT'] = 'watchos'
   
   config.build_settings['SKIP_INSTALL'] = 'YES'
-  
-  # Explicitly isolate the watch build products directory to prevent file path collisions
   config.build_settings['CONFIGURATION_BUILD_DIR'] = '$(BUILD_DIR)/$(CONFIGURATION)-watchos-product'
   
   config.build_settings['ARCHS'] = 'arm64'
@@ -63,4 +62,4 @@ Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
 end
 
 project.save
-puts "Successfully updated WaypointWatch build settings to prevent duplication!"
+puts "Successfully reconfigured WayptiongWatch as a watch extension!"
