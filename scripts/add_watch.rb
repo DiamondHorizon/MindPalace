@@ -10,6 +10,7 @@ unless project.targets.any? { |t| t.name == 'WaypointWatch' }
   watch_target = project.new_target(:application, 'WaypointWatch', :watchos, '10.0')
   watch_target.product_type = 'com.apple.product-type.application.watchapp2'
   
+  # Configure watch build settings correctly
   watch_target.build_configurations.each do |config|
     config.build_settings['PRODUCT_NAME'] = 'WaypointWatch'
     config.build_settings['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.example.mindpalace.watchkitapp'
@@ -20,6 +21,12 @@ unless project.targets.any? { |t| t.name == 'WaypointWatch' }
     config.build_settings['CODE_SIGN_STYLE'] = 'Automatic'
     config.build_settings['SUPPORTED_PLATFORMS'] = 'watchos watchsimulator'
     config.build_settings['SDKROOT'] = 'watchos'
+    
+    # Force single architecture to prevent duplicate output command conflicts
+    config.build_settings['ARCHS'] = 'arm64'
+    config.build_settings['VALID_ARCHS'] = 'arm64'
+    
+    # Disable strict pointer ownership checks that break mobile_scanner compilation
     config.build_settings['CLANG_WARN_STRICT_PROTOTYPES'] = 'NO'
     config.build_settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
   end
