@@ -21,7 +21,7 @@ if watch_target.nil?
     config.build_settings['SUPPORTED_PLATFORMS'] = 'watchos watchsimulator'
     config.build_settings['SDKROOT'] = 'watchos'
     
-    # CRITICAL: Set SKIP_INSTALL to YES so it builds as an embedded dependency product without duplicate linking tasks
+    # Keep SKIP_INSTALL as YES to prevent standalone archive collision tasks
     config.build_settings['SKIP_INSTALL'] = 'YES'
     
     config.build_settings['ARCHS'] = '$(ARCHS_STANDARD)'
