@@ -85,9 +85,17 @@ jobs:
             exit 1
           fi
 
-          if [ -d "../build/ios/Release-watchos/WaypointWatch.app" ]; then
+          # Locate the embedded watch app in the standard build products output
+          WATCH_APP_PATH=""
+          if [ -d "../build/ios/iphoneos/WaypointWatch.app" ]; then
+            WATCH_APP_PATH="../build/ios/iphoneos/WaypointWatch.app"
+          elif [ -d "../build/ios/Release-iphoneos/WaypointWatch.app" ]; then
+            WATCH_APP_PATH="../build/ios/Release-iphoneos/WaypointWatch.app"
+          end
+
+          if [ -n "$WATCH_APP_PATH" ]; then
             mkdir -p Payload/Runner.app/Watch
-            cp -r ../build/ios/Release-watchos/WaypointWatch.app Payload/Runner.app/Watch/
+            cp -r "$WATCH_APP_PATH" Payload/Runner.app/Watch/
             echo "Successfully embedded watch app into Payload bundle."
           else
             echo "Warning: WaypointWatch.app build output not found."
