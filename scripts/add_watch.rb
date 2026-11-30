@@ -33,9 +33,8 @@ watch_target.build_configurations.each do |config|
   
   config.build_settings['SKIP_INSTALL'] = 'YES'
   
-  # Strip out multi-arch preservation variables that trigger the duplicate task error
-  config.build_settings.delete('SUPPORTS_MACCATALYST')
-  config.build_settings['CODE_SIGN_ENTITLEMENTS'] = ''
+  # Explicitly isolate the watch build products directory to prevent file path collisions
+  config.build_settings['CONFIGURATION_BUILD_DIR'] = '$(BUILD_DIR)/$(CONFIGURATION)-watchos-product'
   
   config.build_settings['ARCHS'] = 'arm64'
   config.build_settings['ONLY_ACTIVE_ARCH'] = 'NO'
