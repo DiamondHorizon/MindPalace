@@ -20,8 +20,7 @@ if watch_target.nil?
     config.build_settings['CODE_SIGN_STYLE'] = 'Automatic'
     config.build_settings['SUPPORTED_PLATFORMS'] = 'watchos watchsimulator'
     config.build_settings['SDKROOT'] = 'watchos'
-    config.build_settings['ARCHS'] = 'arm64'
-    config.build_settings['VALID_ARCHS'] = 'arm64'
+    config.build_settings['SKIP_INSTALL'] = 'NO'
     config.build_settings['CLANG_WARN_STRICT_PROTOTYPES'] = 'NO'
     config.build_settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
   end
@@ -29,8 +28,7 @@ if watch_target.nil?
   runner_target = project.targets.find { |t| t.name == 'Runner' }
   runner_target.add_dependency(watch_target) if runner_target
 else
-  puts "WaypointWatch target already exists. Refreshing sources..."
-  # Clear existing source files to prevent duplicate build phase entries
+  puts "Refreshing WaypointWatch target phases..."
   watch_target.source_build_phase.files.to_a.each do |file|
     watch_target.source_build_phase.remove_file_reference(file.file_ref)
   end
@@ -39,7 +37,7 @@ end
 watch_group = project.main_group.find_subpath('WaypointWatch', true)
 watch_group.set_source_tree('<group>')
 
-# Clean out old file references from group to prevent duplicates
+# Clear old file references to avoid duplication
 watch_group.files.to_a.each { |f| f.remove_from_project }
 
 Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
@@ -53,4 +51,4 @@ Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
 end
 
 project.save
-puts "Successfully cleaned and updated project.pbxproj build sources!"
+puts "Successfully configured unique build phases for WaypointWatch!"
