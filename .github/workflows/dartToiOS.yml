@@ -85,19 +85,28 @@ jobs:
             exit 1
           fi
 
+          # Search for WaypointWatch.app across all potential Xcode build output directories
           WATCH_APP_PATH=""
           if [ -d "../build/ios/iphoneos/WaypointWatch.app" ]; then
             WATCH_APP_PATH="../build/ios/iphoneos/WaypointWatch.app"
           elif [ -d "../build/ios/Release-iphoneos/WaypointWatch.app" ]; then
             WATCH_APP_PATH="../build/ios/Release-iphoneos/WaypointWatch.app"
+          elif [ -d "../build/ios/Release-watchos/WaypointWatch.app" ]; then
+            WATCH_APP_PATH="../build/ios/Release-watchos/WaypointWatch.app"
+          elif [ -d "build/ios/Release-watchos/WaypointWatch.app" ]; then
+            WATCH_APP_PATH="build/ios/Release-watchos/WaypointWatch.app"
+          else
+            # Fallback: find it dynamically anywhere in build/
+            WATCH_APP_PATH=$(find ../build -name "WaypointWatch.app" -type d | head -n 1)
           fi
 
-          if [ -n "$WATCH_APP_PATH" ]; then
+          if [ -n "$WATCH_APP_PATH" ] && [ -d "$WATCH_APP_PATH" ]; then
             mkdir -p Payload/Runner.app/Watch
             cp -r "$WATCH_APP_PATH" Payload/Runner.app/Watch/
-            echo "Successfully embedded watch app into Payload bundle."
+            echo "Successfully embedded watch app from $WATCH_APP_PATH into Payload/Runner.app/Watch."
           else
-            echo "Warning: WaypointWatch.app build output not found."
+            echo "Error: WaypointWatch.app build output could not be found anywhere in build directory!"
+            exit 1
           fi
 
           zip -qq -r -9 FlutterIpaExport.ipa Payload
