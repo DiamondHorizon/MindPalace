@@ -35,8 +35,7 @@ watch_target.build_configurations.each do |config|
   # SKIP_INSTALL must be YES to prevent archive product duplication
   config.build_settings['SKIP_INSTALL'] = 'YES'
   
-  # Ensure target-specific product paths do not collide with workspace intermediates
-  config.build_settings['SYMROOT'] = '$(SRCROOT)/../build/ios'
+  # SYMROOT removed to let Xcode handle intermediate paths natively and avoid collisions
   
   config.build_settings['ARCHS'] = 'arm64'
   config.build_settings['ONLY_ACTIVE_ARCH'] = 'NO'
@@ -65,4 +64,4 @@ Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
 end
 
 project.save
-puts "Successfully synchronized WaypointWatch build output directory!"
+puts "Successfully synchronized WaypointWatch target configuration!"
