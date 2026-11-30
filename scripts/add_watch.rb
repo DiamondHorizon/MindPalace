@@ -11,18 +11,7 @@ if watch_target.nil?
   watch_target.product_type = 'com.apple.product-type.application.watchapp2'
 
   runner_target = project.targets.find { |t| t.name == 'Runner' }
-  if runner_target
-    runner_target.add_dependency(watch_target)
-    
-    # Ensure proper target attributes are set on the main project for companion binding
-    attributes = project.root_object.attributes['TargetAttributes'] ||= {}
-    attributes[runner_target.uuid] = { 'LastSwiftUpdateCheck' => '1500' }
-    attributes[watch_target.uuid] = {
-      'CreatedOnToolsVersion' => '15.0',
-      'DevelopmentTeam' => '',
-      'ProvisioningStyle' => 'Automatic'
-    }
-  end
+  runner_target.add_dependency(watch_target) if runner_target
 else
   puts "Refreshing WaypointWatch target configuration and build phases..."
   watch_target.source_build_phase.files.to_a.each do |file|
@@ -42,10 +31,15 @@ watch_target.build_configurations.each do |config|
   config.build_settings['CODE_SIGN_STYLE'] = 'Automatic'
   config.build_settings['SUPPORTED_PLATFORMS'] = 'watchos watchsimulator'
   config.build_settings['SDKROOT'] = 'watchos'
+  
+  # CRITICAL: SKIP_INSTALL must be YES so it compiles as an embedded sub-product
   config.build_settings['SKIP_INSTALL'] = 'YES'
+  
+  # Ensure clean single architecture compilation without colliding universal binary tasks
   config.build_settings['ARCHS'] = 'arm64'
   config.build_settings['ONLY_ACTIVE_ARCH'] = 'NO'
   config.build_settings['APP_INTENTS_ENABLE_METADATA_EXTRACTION'] = 'NO'
+  
   config.build_settings['CLANG_WARN_STRICT_PROTOTYPES'] = 'NO'
   config.build_settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
 end
@@ -69,4 +63,4 @@ Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
 end
 
 project.save
-puts "Successfully configured watchapp2 target for WaypointWatch!"
+puts "Successfully reconfigured WaypointWatch with non-colliding build settings!"
