@@ -32,10 +32,11 @@ watch_target.build_configurations.each do |config|
   config.build_settings['SUPPORTED_PLATFORMS'] = 'watchos watchsimulator'
   config.build_settings['SDKROOT'] = 'watchos'
   
-  # CRITICAL: Keep SKIP_INSTALL as YES
+  # SKIP_INSTALL must be YES to prevent archive product duplication
   config.build_settings['SKIP_INSTALL'] = 'YES'
   
-  # REMOVED CONFIGURATION_BUILD_DIR to prevent task write collisions
+  # Ensure target-specific product paths do not collide with workspace intermediates
+  config.build_settings['SYMROOT'] = '$(SRCROOT)/../build/ios'
   
   config.build_settings['ARCHS'] = 'arm64'
   config.build_settings['ONLY_ACTIVE_ARCH'] = 'NO'
