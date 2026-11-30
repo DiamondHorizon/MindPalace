@@ -31,7 +31,7 @@ if watch_target.nil?
   runner_target.add_dependency(watch_target) if runner_target
 end
 
-# Clear out existing source build phase files completely to avoid duplicates
+# Completely clear all existing compile and copy build phase file references to prevent duplicates
 watch_target.source_build_phase.files.to_a.each do |file|
   watch_target.source_build_phase.remove_file_reference(file.file_ref)
 end
@@ -39,12 +39,11 @@ end
 watch_group = project.main_group.find_subpath('WaypointWatch', true)
 watch_group.set_source_tree('<group>')
 
-# Clear old file references from the group to ensure a clean slate
+# Clear old file references from the project group
 watch_group.files.to_a.each { |f| f.remove_from_project }
 
-# Track added paths to prevent any duplicate insertion
+# Add swift files uniquely
 added_files = Set.new
-
 Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
   next if File.directory?(file_path)
   relative_path = file_path.sub(/^ios\//, '')
@@ -59,4 +58,4 @@ Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
 end
 
 project.save
-puts "Successfully synchronized unique build phases for WaypointWatch!"
+puts "Successfully cleaned and deduplicated WaypointWatch build phases!"
