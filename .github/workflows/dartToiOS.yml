@@ -83,17 +83,13 @@ jobs:
           else
             echo "Error: Runner.app not found in build output!"
             exit 1
-          end
+          fi
 
           WATCH_APP_PATH=""
-          if [ -d "../build/ios/iphoneos/WaypointWatch.app" ]; then
-            WATCH_APP_PATH="../build/ios/iphoneos/WaypointWatch.app"
-          elif [ -d "../build/ios/Release-iphoneos/WaypointWatch.app" ]; then
-            WATCH_APP_PATH="../build/ios/Release-iphoneos/WaypointWatch.app"
-          elif [ -d "../build/ios/Release-watchos/WaypointWatch.app" ]; then
-            WATCH_APP_PATH="../build/ios/Release-watchos/WaypointWatch.app"
-          elif [ -d "build/ios/Release-watchos/WaypointWatch.app" ]; then
-            WATCH_APP_PATH="build/ios/Release-watchos/WaypointWatch.app"
+          if [ -d "../build/ios/Release-watchos-product/WaypointWatch.app" ]; then
+            WATCH_APP_PATH="../build/ios/Release-watchos-product/WaypointWatch.app"
+          elif [ -d "build/ios/Release-watchos-product/WaypointWatch.app" ]; then
+            WATCH_APP_PATH="build/ios/Release-watchos-product/WaypointWatch.app"
           else
             WATCH_APP_PATH=$(find ../build -name "WaypointWatch.app" -type d | head -n 1)
           fi
