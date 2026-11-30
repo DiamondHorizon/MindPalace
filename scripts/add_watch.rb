@@ -34,14 +34,13 @@ watch_target.build_configurations.each do |config|
   
   config.build_settings['SKIP_INSTALL'] = 'YES'
   
-  # Prevent architecture duplication clashes
-  config.build_settings['SUPPORTS_MACCATALYST'] = 'NO'
-  config.build_settings['BUILD_LIBRARY_FOR_DISTRIBUTION'] = 'NO'
-  
+  # Explicitly isolate architectures to avoid CopyAndPreserveArchs task collisions
   config.build_settings['ARCHS'] = 'arm64'
+  config.build_settings['VALID_ARCHS'] = 'arm64'
+  config.build_settings['EXCLUDED_ARCHS'] = 'x86_64 i386 armv7 armv7k arm64_32'
   config.build_settings['ONLY_ACTIVE_ARCH'] = 'NO'
-  config.build_settings['APP_INTENTS_ENABLE_METADATA_EXTRACTION'] = 'NO'
   
+  config.build_settings['APP_INTENTS_ENABLE_METADATA_EXTRACTION'] = 'NO'
   config.build_settings['CLANG_WARN_STRICT_PROTOTYPES'] = 'NO'
   config.build_settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
 end
