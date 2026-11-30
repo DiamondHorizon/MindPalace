@@ -23,6 +23,10 @@ if watch_target.nil?
     config.build_settings['SKIP_INSTALL'] = 'NO'
     config.build_settings['ARCHS'] = '$(ARCHS_STANDARD)'
     config.build_settings['EXCLUDED_ARCHS'] = 'arm64_32 i386 x86_64'
+    
+    # Isolate product build path to prevent multiple commands from writing to the same location
+    config.build_settings['CONFIGURATION_BUILD_DIR'] = '$(BUILD_DIR)/$(CONFIGURATION)-watchos'
+    
     config.build_settings['CLANG_WARN_STRICT_PROTOTYPES'] = 'NO'
     config.build_settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
   end
@@ -31,7 +35,7 @@ if watch_target.nil?
   runner_target.add_dependency(watch_target) if runner_target
 end
 
-# Completely clear all existing compile and copy build phase file references to prevent duplicates
+# Clear out existing source build phase files completely to avoid duplicates
 watch_target.source_build_phase.files.to_a.each do |file|
   watch_target.source_build_phase.remove_file_reference(file.file_ref)
 end
@@ -58,4 +62,4 @@ Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
 end
 
 project.save
-puts "Successfully cleaned and deduplicated WaypointWatch build phases!"
+puts "Successfully configured isolated build paths for WaypointWatch!"
