@@ -9,7 +9,7 @@ existing.remove_from_project if existing
 
 puts "Creating clean watchapp2 target..."
 watch_target = project.new_target(:application, 'WaypointWatch', :watchos, '10.0')
-# watch_target.product_type = 'com.apple.product-type.application.watchapp2'
+watch_target.product_type = 'com.apple.product-type.application.watchapp2'
 
 runner_target = project.targets.find { |t| t.name == 'Runner' }
 if runner_target
