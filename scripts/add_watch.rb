@@ -7,11 +7,11 @@ project = Xcodeproj::Project.open(project_path)
 existing = project.targets.find { |t| t.name == 'WaypointWatch' }
 existing.remove_from_project if existing
 
-puts "Creating clean standalone WaypointWatch target..."
-watch_target = project.new_target(:application, 'WaypointWatch', :watchos, '10.0')
-watch_target.product_type = 'com.apple.product-type.application.watchapp2'
+puts "Creating clean bundle-type WaypointWatch target..."
+# Initialize as a bundle type to avoid watchapp2 build rules
+watch_target = project.new_target(:bundle, 'WaypointWatch', :watchos, '10.0')
+watch_target.product_type = 'com.apple.product-type.bundle'
 
-# Ensure Runner does NOT depend on WaypointWatch during `flutter build ios`
 runner_target = project.targets.find { |t| t.name == 'Runner' }
 if runner_target
   runner_target.dependencies.each do |dep|
@@ -34,16 +34,12 @@ watch_target.build_configurations.each do |config|
   settings['ONLY_ACTIVE_ARCH'] = 'NO'
   settings['SKIP_INSTALL'] = 'NO'
   
-  settings['DEPLOYMENT_POSTPROCESSING'] = 'NO'
-  settings['STRIP_INSTALLED_PRODUCT'] = 'NO'
-  
   settings['ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES'] = 'YES'
   settings['APP_INTENTS_ENABLE_METADATA_EXTRACTION'] = 'NO'
   settings['CLANG_WARN_STRICT_PROTOTYPES'] = 'NO'
   settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
 end
 
-# CRITICAL: Remove any conflicting CopyFiles build phases that cause duplicate binary outputs
 watch_target.build_phases.reject! do |phase|
   phase.is_a?(Xcodeproj::Project::Object::PBXCopyFilesBuildPhase)
 end
@@ -65,4 +61,4 @@ Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
 end
 
 project.save
-puts "WaypointWatch target configured independently with clean build phases."
+puts "WaypointWatch target configured as a clean bundle."
