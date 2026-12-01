@@ -59,5 +59,17 @@ Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
   end
 end
 
+# Programmatically generate a shared scheme for WaypointWatch to satisfy xcodebuild context
+schemes_dir = Xcodeproj::XCScheme.shared_data_dir(project_path)
+FileUtils.mkdir_p(schemes_dir)
+scheme_path = File.join(schemes_dir, 'WaypointWatch.xcscheme')
+
+unless File.exist?(scheme_path)
+  scheme = Xcodeproj::XCScheme.new
+  scheme.add_build_target(watch_target)
+  scheme.save_as(project_path, 'WaypointWatch', true)
+  puts "Generated shared scheme for WaypointWatch."
+end
+
 project.save
 puts "WaypointWatch target configured as watchapp2 application."
