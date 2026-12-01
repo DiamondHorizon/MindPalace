@@ -76,7 +76,6 @@ jobs:
             -configuration Release \
             -sdk watchos \
             -destination 'generic/platform=watchOS' \
-            CONFIGURATION_BUILD_DIR="$(pwd)/build/watchos" \
             CODE_SIGNING_ALLOWED=NO \
             build
 
@@ -85,15 +84,21 @@ jobs:
           mkdir -p Payload
           cp -R build/ios/iphoneos/Runner.app Payload/
 
-          if [ ! -d "build/watchos/WaypointWatch.app" ]; then
-            echo "Error: build/watchos/WaypointWatch.app not found!"
-            find build -maxdepth 4
-            exit 1
+          # Locate WaypointWatch.app automatically from Xcode's default build output location
+          WATCH_APP_PATH=$(find ~/Library/Developer/Xcode/DerivedData -name "WaypointWatch.app" -type d | grep "Release-watchos" | head -n 1)
+
+          if [ -z "$WATCH_APP_PATH" ] || [ ! -d "$WATCH_APP_PATH" ]; then
+            WATCH_APP_PATH=$(find . -name "WaypointWatch.app" -type d | head -n 1)
           fi
 
-          mkdir -p Payload/Runner.app/Watch
-          cp -R build/watchos/WaypointWatch.app Payload/Runner.app/Watch/
-          echo "Embedded WaypointWatch.app into Payload/Runner.app/Watch/"
+          if [ -n "$WATCH_APP_PATH" ] && [ -d "$WATCH_APP_PATH" ]; then
+            mkdir -p Payload/Runner.app/Watch
+            cp -R "$WATCH_APP_PATH" Payload/Runner.app/Watch/
+            echo "Successfully embedded watch app from $WATCH_APP_PATH into Payload/Runner.app/Watch/"
+          else
+            echo "Error: WaypointWatch.app build output could not be found!"
+            exit 1
+          fi
 
           zip -qq -r -9 FlutterIpaExport.ipa Payload
 
