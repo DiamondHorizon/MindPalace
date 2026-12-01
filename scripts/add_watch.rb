@@ -8,7 +8,7 @@ watch_target = project.targets.find { |t| t.name == 'WaypointWatch' }
 
 if watch_target.nil?
   puts "Adding WaypointWatch target programmatically..."
-  watch_target = project.new_target(:watch_2_extension, 'WaypointWatch', :watchos, '10.0')
+  watch_target = project.new_target(:application, 'WaypointWatch', :watchos, '10.0')
 
   runner_target = project.targets.find { |t| t.name == 'Runner' }
   runner_target.add_dependency(watch_target) if runner_target
@@ -19,7 +19,8 @@ else
   end
 end
 
-watch_target.product_type = 'com.apple.product-type.watchkit2-extension'
+# Use the standard watch app product type to avoid extension platform resolution mismatches
+watch_target.product_type = 'com.apple.product-type.application.watchapp2'
 
 watch_target.build_configurations.each do |config|
   config.build_settings['PRODUCT_NAME'] = 'WaypointWatch'
@@ -30,13 +31,13 @@ watch_target.build_configurations.each do |config|
   config.build_settings['SWIFT_VERSION'] = '5.0'
   config.build_settings['CODE_SIGN_STYLE'] = 'Automatic'
   
-  # Force strict watchOS platform binding to prevent iOS SDK fallback
+  # Allow Xcode to automatically inherit platform mappings from the watchos target type
+  config.build_settings.delete('SDKROOT')
   config.build_settings['SUPPORTED_PLATFORMS'] = 'watchos watchsimulator'
-  config.build_settings['SDKROOT'] = 'watchos'
-  config.build_settings['VALID_ARCHS'] = 'arm64_32 arm64'
-  config.build_settings['ARCHS'] = '$(inherited)'
   
-  config.build_settings['SKIP_INSTALL'] = 'YES'
+  config.build_settings['SKIP_INSTALL'] = 'NO'
+  config.build_settings['ARCHS'] = 'arm64'
+  config.build_settings['ONLY_ACTIVE_ARCH'] = 'NO'
   config.build_settings['APP_INTENTS_ENABLE_METADATA_EXTRACTION'] = 'NO'
   config.build_settings['CLANG_WARN_STRICT_PROTOTYPES'] = 'NO'
   config.build_settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
@@ -61,4 +62,4 @@ Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
 end
 
 project.save
-puts "Successfully synchronized WaypointWatch target with strict watchOS SDK bindings!"
+puts "Successfully synchronized WaypointWatch watch application target!"
