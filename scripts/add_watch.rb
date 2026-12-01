@@ -33,12 +33,17 @@ watch_target.build_configurations.each do |config|
   settings['ONLY_ACTIVE_ARCH'] = 'NO'
   settings['SKIP_INSTALL'] = 'NO'
   
+  # Explicitly disable postprocessing to prevent duplicate archive-copy tasks
+  settings['DEPLOYMENT_POSTPROCESSING'] = 'NO'
+  settings['STRIP_INSTALLED_PRODUCT'] = 'NO'
+  
   settings['ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES'] = 'YES'
   settings['APP_INTENTS_ENABLE_METADATA_EXTRACTION'] = 'NO'
   settings['CLANG_WARN_STRICT_PROTOTYPES'] = 'NO'
   settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
 end
 
+# Remove any rogue copy phases that might duplicate the binary output task
 watch_target.build_phases.reject! do |phase|
   phase.is_a?(Xcodeproj::Project::Object::PBXCopyFilesBuildPhase)
 end
@@ -59,7 +64,10 @@ Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
   end
 end
 
-# Programmatically generate a shared scheme for WaypointWatch to satisfy xcodebuild context
+# Ensure the product reference is correctly tied to the target product name
+watch_target.product_reference.path = 'WaypointWatch.app'
+
+# Generate shared scheme programmatically for xcodebuild context
 schemes_dir = Xcodeproj::XCScheme.shared_data_dir(project_path)
 FileUtils.mkdir_p(schemes_dir)
 scheme_path = File.join(schemes_dir, 'WaypointWatch.xcscheme')
@@ -68,8 +76,7 @@ unless File.exist?(scheme_path)
   scheme = Xcodeproj::XCScheme.new
   scheme.add_build_target(watch_target)
   scheme.save_as(project_path, 'WaypointWatch', true)
-  puts "Generated shared scheme for WaypointWatch."
 end
 
 project.save
-puts "WaypointWatch target configured as watchapp2 application."
+puts "WaypointWatch target configured cleanly with watchapp2."
