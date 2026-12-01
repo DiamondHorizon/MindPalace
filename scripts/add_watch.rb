@@ -4,7 +4,6 @@ require 'set'
 project_path = 'ios/Runner.xcodeproj'
 project = Xcodeproj::Project.open(project_path)
 
-# Remove existing target completely to clear any stale build phases or product types
 existing = project.targets.find { |t| t.name == 'WaypointWatch' }
 existing.remove_from_project if existing
 
@@ -35,7 +34,6 @@ watch_target.build_configurations.each do |config|
   settings['ONLY_ACTIVE_ARCH'] = 'NO'
   settings['SKIP_INSTALL'] = 'NO'
   
-  # Prevent CopyAndPreserveArchs task duplication collision
   settings['DEPLOYMENT_POSTPROCESSING'] = 'NO'
   settings['STRIP_INSTALLED_PRODUCT'] = 'NO'
   
@@ -43,6 +41,11 @@ watch_target.build_configurations.each do |config|
   settings['APP_INTENTS_ENABLE_METADATA_EXTRACTION'] = 'NO'
   settings['CLANG_WARN_STRICT_PROTOTYPES'] = 'NO'
   settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
+end
+
+# CRITICAL: Remove any conflicting CopyFiles build phases that cause duplicate binary outputs
+watch_target.build_phases.reject! do |phase|
+  phase.is_a?(Xcodeproj::Project::Object::PBXCopyFilesBuildPhase)
 end
 
 watch_group = project.main_group.find_subpath('WaypointWatch', true)
@@ -62,4 +65,4 @@ Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
 end
 
 project.save
-puts "WaypointWatch target configured independently."
+puts "WaypointWatch target configured independently with clean build phases."
