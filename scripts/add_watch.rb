@@ -31,8 +31,11 @@ watch_target.build_configurations.each do |config|
   config.build_settings['SUPPORTED_PLATFORMS'] = 'watchos watchsimulator'
   config.build_settings['SDKROOT'] = 'watchos'
   
-  config.build_settings['SKIP_INSTALL'] = 'NO'
-  config.build_settings['CONFIGURATION_BUILD_DIR'] = '$(BUILD_DIR)/$(CONFIGURATION)-watchos'
+  config.build_settings['SKIP_INSTALL'] = 'YES'
+  
+  # Isolate build products and target build directories to prevent task write collisions
+  config.build_settings['TARGET_BUILD_DIR'] = '$(BUILD_DIR)/$(CONFIGURATION)$(EFFECTIVE_PLATFORM_NAME)/WaypointWatchApp'
+  config.build_settings['BUILT_PRODUCTS_DIR'] = '$(BUILD_DIR)/$(CONFIGURATION)$(EFFECTIVE_PLATFORM_NAME)/WaypointWatchApp'
   
   config.build_settings['ARCHS'] = 'arm64'
   config.build_settings['ONLY_ACTIVE_ARCH'] = 'NO'
