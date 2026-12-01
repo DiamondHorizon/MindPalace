@@ -7,7 +7,7 @@ project = Xcodeproj::Project.open(project_path)
 existing = project.targets.find { |t| t.name == 'WaypointWatch' }
 existing.remove_from_project if existing
 
-puts "Creating clean watchapp2 target..."
+puts "Creating watchapp2 application target..."
 watch_target = project.new_target(:application, 'WaypointWatch', :watchos, '10.0')
 watch_target.product_type = 'com.apple.product-type.application.watchapp2'
 
@@ -21,7 +21,6 @@ end
 watch_target.build_configurations.each do |config|
   settings = config.build_settings
   settings['PRODUCT_NAME'] = 'WaypointWatch'
-  # Fixed: Must start with the main app's bundle ID followed by a dot
   settings['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.example.mindpalace.66WBCP86PJ.watchkitapp'
   settings['INFOPLIST_FILE'] = 'WaypointWatch/Info.plist'
   settings['WATCHOS_DEPLOYMENT_TARGET'] = '10.0'
@@ -34,7 +33,7 @@ watch_target.build_configurations.each do |config|
   settings['ONLY_ACTIVE_ARCH'] = 'NO'
   settings['SKIP_INSTALL'] = 'NO'
   
-  # Prevent CopyAndPreserveArchs task collision on watchapp2 targets
+  # Prevent duplicate task outputs in watchapp2 targets
   settings['DEPLOYMENT_POSTPROCESSING'] = 'NO'
   settings['STRIP_INSTALLED_PRODUCT'] = 'NO'
   settings['COPY_PHASE_STRIP'] = 'NO'
@@ -46,10 +45,9 @@ watch_target.build_configurations.each do |config|
   settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
 end
 
-# Remove any conflicting copy or post-processing phases injected by watchapp2 templates
+# Remove any conflicting copy build phases that trigger duplicate production paths
 watch_target.build_phases.reject! do |phase|
-  phase.is_a?(Xcodeproj::Project::Object::PBXCopyFilesBuildPhase) ||
-  phase.is_a?(Xcodeproj::Project::Object::PBXShellScriptBuildPhase)
+  phase.is_a?(Xcodeproj::Project::Object::PBXCopyFilesBuildPhase)
 end
 
 watch_group = project.main_group.find_subpath('WaypointWatch', true)
@@ -68,10 +66,8 @@ Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
   end
 end
 
-# Ensure the product reference is correctly tied to the target product name
 watch_target.product_reference.path = 'WaypointWatch.app'
 
-# Generate shared scheme programmatically for xcodebuild context
 schemes_dir = Xcodeproj::XCScheme.shared_data_dir(project_path)
 FileUtils.mkdir_p(schemes_dir)
 scheme_path = File.join(schemes_dir, 'WaypointWatch.xcscheme')
@@ -83,4 +79,4 @@ unless File.exist?(scheme_path)
 end
 
 project.save
-puts "WaypointWatch target configured cleanly with watchapp2."
+puts "WaypointWatch target configured as watchapp2 application."
