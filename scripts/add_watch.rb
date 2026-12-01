@@ -7,9 +7,10 @@ project = Xcodeproj::Project.open(project_path)
 existing = project.targets.find { |t| t.name == 'WaypointWatch' }
 existing.remove_from_project if existing
 
-puts "Creating watchapp2 application target..."
+puts "Creating clean standard application target..."
 watch_target = project.new_target(:application, 'WaypointWatch', :watchos, '10.0')
-watch_target.product_type = 'com.apple.product-type.application.watchapp2'
+# Use standard application product type to bypass watchapp2 CopyAndPreserveArchs task collisions
+watch_target.product_type = 'com.apple.product-type.application'
 
 runner_target = project.targets.find { |t| t.name == 'Runner' }
 if runner_target
