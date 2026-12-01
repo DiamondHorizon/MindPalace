@@ -8,7 +8,6 @@ watch_target = project.targets.find { |t| t.name == 'WaypointWatch' }
 
 if watch_target.nil?
   puts "Adding WaypointWatch target programmatically..."
-  # Explicitly pass :watchos platform and deployment version
   watch_target = project.new_target(:watch_2_extension, 'WaypointWatch', :watchos, '10.0')
 
   runner_target = project.targets.find { |t| t.name == 'Runner' }
@@ -30,11 +29,11 @@ watch_target.build_configurations.each do |config|
   config.build_settings['TARGETED_DEVICE_FAMILY'] = '4'
   config.build_settings['SWIFT_VERSION'] = '5.0'
   config.build_settings['CODE_SIGN_STYLE'] = 'Automatic'
-  config.build_settings['SUPPORTED_PLATFORMS'] = 'watchos watchsimulator'
   
-  # Explicitly bind to the watchOS SDK to prevent iOS platform mismatch resolution errors
+  # Explicitly force watchOS platform context to prevent iOS SDK fallback resolution errors
+  config.build_settings['SUPPORTED_PLATFORMS'] = 'watchos watchsimulator'
   config.build_settings['SDKROOT'] = 'watchos'
-  config.build_settings['COMBINE_HIDPI_IMAGES'] = 'NO'
+  config.build_settings['EFFECTIVE_PLATFORM_NAME'] = '-watchos'
   
   config.build_settings['SKIP_INSTALL'] = 'YES'
   config.build_settings['ARCHS'] = 'arm64'
@@ -63,4 +62,4 @@ Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
 end
 
 project.save
-puts "Successfully synchronized WaypointWatch target for watchOS!"
+puts "Successfully locked WaypointWatch target configurations to watchOS SDK!"
