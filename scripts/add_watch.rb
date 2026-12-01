@@ -31,7 +31,10 @@ watch_target.build_configurations.each do |config|
   config.build_settings['SWIFT_VERSION'] = '5.0'
   config.build_settings['CODE_SIGN_STYLE'] = 'Automatic'
   config.build_settings['SUPPORTED_PLATFORMS'] = 'watchos watchsimulator'
+  
+  # Explicitly bind to the watchOS SDK to prevent iOS platform mismatch resolution errors
   config.build_settings['SDKROOT'] = 'watchos'
+  config.build_settings['COMBINE_HIDPI_IMAGES'] = 'NO'
   
   config.build_settings['SKIP_INSTALL'] = 'YES'
   config.build_settings['ARCHS'] = 'arm64'
