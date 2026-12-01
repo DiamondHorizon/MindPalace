@@ -1,4 +1,5 @@
 require 'xcodeproj'
+require 'set'
 
 project_path = 'ios/Runner.xcodeproj'
 project = Xcodeproj::Project.open(project_path)
@@ -7,7 +8,8 @@ watch_target = project.targets.find { |t| t.name == 'WaypointWatch' }
 
 if watch_target.nil?
   puts "Adding WaypointWatch target programmatically..."
-  watch_target = project.new_target(:application, 'WaypointWatch', :watchos, '10.0')
+  # Use watch_2_extension to avoid conflicting watchapp2 application copy phases
+  watch_target = project.new_target(:watch_2_extension, 'WaypointWatch', :watchos, '10.0')
 
   runner_target = project.targets.find { |t| t.name == 'Runner' }
   runner_target.add_dependency(watch_target) if runner_target
@@ -18,7 +20,7 @@ else
   end
 end
 
-watch_target.product_type = 'com.apple.product-type.application.watchapp2'
+watch_target.product_type = 'com.apple.product-type.watchkit2-extension'
 
 watch_target.build_configurations.each do |config|
   config.build_settings['PRODUCT_NAME'] = 'WaypointWatch'
@@ -32,17 +34,14 @@ watch_target.build_configurations.each do |config|
   config.build_settings['SDKROOT'] = 'watchos'
   
   config.build_settings['SKIP_INSTALL'] = 'YES'
-  config.build_settings['TARGET_BUILD_DIR'] = '$(BUILD_DIR)/$(CONFIGURATION)$(EFFECTIVE_PLATFORM_NAME)/WaypointWatchApp'
-  config.build_settings['BUILT_PRODUCTS_DIR'] = '$(BUILD_DIR)/$(CONFIGURATION)$(EFFECTIVE_PLATFORM_NAME)/WaypointWatchApp'
   
-  # Prevent CopyAndPreserveArchs task duplication collision
-  config.build_settings['DEPLOYMENT_POSTPROCESSING'] = 'NO'
-  config.build_settings['STRIP_INSTALLED_PRODUCT'] = 'NO'
+  # Remove custom path overrides to let Xcode derive the extension product cleanly
+  config.build_settings.delete('TARGET_BUILD_DIR')
+  config.build_settings.delete('BUILT_PRODUCTS_DIR')
   
   config.build_settings['ARCHS'] = 'arm64'
   config.build_settings['ONLY_ACTIVE_ARCH'] = 'NO'
   config.build_settings['APP_INTENTS_ENABLE_METADATA_EXTRACTION'] = 'NO'
-  
   config.build_settings['CLANG_WARN_STRICT_PROTOTYPES'] = 'NO'
   config.build_settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
 end
@@ -66,4 +65,4 @@ Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
 end
 
 project.save
-puts "Successfully synchronized WaypointWatch application target!"
+puts "Successfully synchronized WaypointWatch as a watch extension!"
