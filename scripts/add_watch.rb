@@ -8,6 +8,7 @@ watch_target = project.targets.find { |t| t.name == 'WaypointWatch' }
 
 if watch_target.nil?
   puts "Adding WaypointWatch target programmatically..."
+  # Explicitly pass :watchos platform and deployment version
   watch_target = project.new_target(:watch_2_extension, 'WaypointWatch', :watchos, '10.0')
 
   runner_target = project.targets.find { |t| t.name == 'Runner' }
@@ -59,4 +60,4 @@ Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
 end
 
 project.save
-puts "Successfully configured WaypointWatch extension target!"
+puts "Successfully synchronized WaypointWatch target for watchOS!"
