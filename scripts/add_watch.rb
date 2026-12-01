@@ -7,10 +7,9 @@ project = Xcodeproj::Project.open(project_path)
 existing = project.targets.find { |t| t.name == 'WaypointWatch' }
 existing.remove_from_project if existing
 
-puts "Creating clean bundle-type WaypointWatch target..."
-# Initialize as a bundle type to avoid watchapp2 build rules
-watch_target = project.new_target(:bundle, 'WaypointWatch', :watchos, '10.0')
-watch_target.product_type = 'com.apple.product-type.bundle'
+puts "Creating clean watchapp2 target..."
+watch_target = project.new_target(:application, 'WaypointWatch', :watchos, '10.0')
+watch_target.product_type = 'com.apple.product-type.application.watchapp2'
 
 runner_target = project.targets.find { |t| t.name == 'Runner' }
 if runner_target
@@ -61,4 +60,4 @@ Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
 end
 
 project.save
-puts "WaypointWatch target configured as a clean bundle."
+puts "WaypointWatch target configured as watchapp2 application."
