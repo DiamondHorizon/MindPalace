@@ -8,13 +8,12 @@ watch_target = project.targets.find { |t| t.name == 'WaypointWatch' }
 
 if watch_target.nil?
   puts "Adding WaypointWatch target programmatically..."
-  # Use watch_2_extension to avoid conflicting watchapp2 application copy phases
   watch_target = project.new_target(:watch_2_extension, 'WaypointWatch', :watchos, '10.0')
 
   runner_target = project.targets.find { |t| t.name == 'Runner' }
   runner_target.add_dependency(watch_target) if runner_target
 else
-  puts "Refreshing WaypointWatch target configuration and build phases..."
+  puts "Refreshing WaypointWatch target configuration..."
   watch_target.source_build_phase.files.to_a.each do |file|
     watch_target.source_build_phase.remove_file_reference(file.file_ref)
   end
@@ -34,11 +33,6 @@ watch_target.build_configurations.each do |config|
   config.build_settings['SDKROOT'] = 'watchos'
   
   config.build_settings['SKIP_INSTALL'] = 'YES'
-  
-  # Remove custom path overrides to let Xcode derive the extension product cleanly
-  config.build_settings.delete('TARGET_BUILD_DIR')
-  config.build_settings.delete('BUILT_PRODUCTS_DIR')
-  
   config.build_settings['ARCHS'] = 'arm64'
   config.build_settings['ONLY_ACTIVE_ARCH'] = 'NO'
   config.build_settings['APP_INTENTS_ENABLE_METADATA_EXTRACTION'] = 'NO'
@@ -65,4 +59,4 @@ Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
 end
 
 project.save
-puts "Successfully synchronized WaypointWatch as a watch extension!"
+puts "Successfully configured WaypointWatch extension target!"
