@@ -85,13 +85,13 @@ jobs:
             exit 1
           fi
 
-          # Search for WaypointWatch.appex
-          WATCH_APP_PATH=$(find ../build -name "WaypointWatch.appex" -type d | head -n 1)
+          # Find the compiled watch extension bundle (.appex)
+          WATCH_APPEX_PATH=$(find ../build -name "WaypointWatch.appex" -type d | head -n 1)
 
-          if [ -n "$WATCH_APP_PATH" ] && [ -d "$WATCH_APP_PATH" ]; then
+          if [ -n "$WATCH_APPEX_PATH" ] && [ -d "$WATCH_APPEX_PATH" ]; then
             mkdir -p Payload/Runner.app/PlugIns
-            cp -r "$WATCH_APP_PATH" Payload/Runner.app/PlugIns/
-            echo "Successfully embedded watch extension from $WATCH_APP_PATH into Payload/Runner.app/PlugIns."
+            cp -r "$WATCH_APPEX_PATH" Payload/Runner.app/PlugIns/
+            echo "Successfully embedded watch extension from $WATCH_APPEX_PATH into Payload/Runner.app/PlugIns."
           else
             echo "Error: WaypointWatch.appex build output could not be found anywhere in build directory!"
             exit 1
