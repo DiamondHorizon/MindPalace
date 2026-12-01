@@ -7,9 +7,10 @@ project = Xcodeproj::Project.open(project_path)
 existing = project.targets.find { |t| t.name == 'WaypointWatch' }
 existing.remove_from_project if existing
 
-puts "Creating clean watchapp2 target..."
+puts "Creating clean standard application target..."
 watch_target = project.new_target(:application, 'WaypointWatch', :watchos, '10.0')
-watch_target.product_type = 'com.apple.product-type.application.watchapp2'
+# Use standard application type to avoid watchapp2 CopyAndPreserveArchs task collision
+watch_target.product_type = 'com.apple.product-type.application'
 
 runner_target = project.targets.find { |t| t.name == 'Runner' }
 if runner_target
@@ -33,22 +34,10 @@ watch_target.build_configurations.each do |config|
   settings['ONLY_ACTIVE_ARCH'] = 'NO'
   settings['SKIP_INSTALL'] = 'NO'
   
-  # Prevent CopyAndPreserveArchs task collision on watchapp2 targets
-  settings['DEPLOYMENT_POSTPROCESSING'] = 'NO'
-  settings['STRIP_INSTALLED_PRODUCT'] = 'NO'
-  settings['COPY_PHASE_STRIP'] = 'NO'
-  settings['DONT_STRIP'] = 'YES'
-  
   settings['ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES'] = 'YES'
   settings['APP_INTENTS_ENABLE_METADATA_EXTRACTION'] = 'NO'
   settings['CLANG_WARN_STRICT_PROTOTYPES'] = 'NO'
   settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
-end
-
-# Remove any conflicting copy or post-processing phases injected by watchapp2 templates
-watch_target.build_phases.reject! do |phase|
-  phase.is_a?(Xcodeproj::Project::Object::PBXCopyFilesBuildPhase) ||
-  phase.is_a?(Xcodeproj::Project::Object::PBXShellScriptBuildPhase)
 end
 
 watch_group = project.main_group.find_subpath('WaypointWatch', true)
@@ -67,10 +56,8 @@ Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
   end
 end
 
-# Ensure the product reference is correctly tied to the target product name
 watch_target.product_reference.path = 'WaypointWatch.app'
 
-# Generate shared scheme programmatically for xcodebuild context
 schemes_dir = Xcodeproj::XCScheme.shared_data_dir(project_path)
 FileUtils.mkdir_p(schemes_dir)
 scheme_path = File.join(schemes_dir, 'WaypointWatch.xcscheme')
@@ -82,4 +69,4 @@ unless File.exist?(scheme_path)
 end
 
 project.save
-puts "WaypointWatch target configured cleanly with watchapp2."
+puts "WaypointWatch target configured as a standard application container."
