@@ -85,7 +85,6 @@ jobs:
             exit 1
           fi
 
-          # Locate WaypointWatch.app inside the isolated build path
           WATCH_APP_PATH=""
           if [ -d "../build/ios/Release-watchos/WaypointWatchApp/WaypointWatch.app" ]; then
             WATCH_APP_PATH="../build/ios/Release-watchos/WaypointWatchApp/WaypointWatch.app"
