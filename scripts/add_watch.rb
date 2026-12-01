@@ -33,9 +33,11 @@ watch_target.build_configurations.each do |config|
   settings['ONLY_ACTIVE_ARCH'] = 'NO'
   settings['SKIP_INSTALL'] = 'NO'
   
-  # Explicitly disable postprocessing to prevent duplicate archive-copy tasks
+  # Prevent CopyAndPreserveArchs task collision on watchapp2 targets
   settings['DEPLOYMENT_POSTPROCESSING'] = 'NO'
   settings['STRIP_INSTALLED_PRODUCT'] = 'NO'
+  settings['COPY_PHASE_STRIP'] = 'NO'
+  settings['DONT_STRIP'] = 'YES'
   
   settings['ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES'] = 'YES'
   settings['APP_INTENTS_ENABLE_METADATA_EXTRACTION'] = 'NO'
