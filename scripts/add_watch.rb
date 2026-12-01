@@ -30,14 +30,13 @@ watch_target.build_configurations.each do |config|
   config.build_settings['SWIFT_VERSION'] = '5.0'
   config.build_settings['CODE_SIGN_STYLE'] = 'Automatic'
   
-  # Explicitly force watchOS platform context to prevent iOS SDK fallback resolution errors
+  # Force strict watchOS platform binding to prevent iOS SDK fallback
   config.build_settings['SUPPORTED_PLATFORMS'] = 'watchos watchsimulator'
   config.build_settings['SDKROOT'] = 'watchos'
-  config.build_settings['EFFECTIVE_PLATFORM_NAME'] = '-watchos'
+  config.build_settings['VALID_ARCHS'] = 'arm64_32 arm64'
+  config.build_settings['ARCHS'] = '$(inherited)'
   
   config.build_settings['SKIP_INSTALL'] = 'YES'
-  config.build_settings['ARCHS'] = 'arm64'
-  config.build_settings['ONLY_ACTIVE_ARCH'] = 'NO'
   config.build_settings['APP_INTENTS_ENABLE_METADATA_EXTRACTION'] = 'NO'
   config.build_settings['CLANG_WARN_STRICT_PROTOTYPES'] = 'NO'
   config.build_settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
@@ -62,4 +61,4 @@ Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
 end
 
 project.save
-puts "Successfully locked WaypointWatch target configurations to watchOS SDK!"
+puts "Successfully synchronized WaypointWatch target with strict watchOS SDK bindings!"
