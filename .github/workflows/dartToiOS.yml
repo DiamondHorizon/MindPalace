@@ -72,7 +72,7 @@ jobs:
         run: |
           xcodebuild \
             -project ios/Runner.xcodeproj \
-            -target WaypointWatch \
+            -scheme WaypointWatch \
             -configuration Release \
             -sdk watchos \
             -destination 'generic/platform=watchOS' \
