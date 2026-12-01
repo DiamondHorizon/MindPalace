@@ -45,9 +45,10 @@ watch_target.build_configurations.each do |config|
   settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
 end
 
-# Remove any rogue copy phases that might duplicate the binary output task
+# Remove any conflicting copy or post-processing phases injected by watchapp2 templates
 watch_target.build_phases.reject! do |phase|
-  phase.is_a?(Xcodeproj::Project::Object::PBXCopyFilesBuildPhase)
+  phase.is_a?(Xcodeproj::Project::Object::PBXCopyFilesBuildPhase) ||
+  phase.is_a?(Xcodeproj::Project::Object::PBXShellScriptBuildPhase)
 end
 
 watch_group = project.main_group.find_subpath('WaypointWatch', true)
