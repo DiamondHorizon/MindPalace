@@ -34,6 +34,11 @@ watch_target.build_configurations.each do |config|
   settings['ARCHS'] = 'arm64'
   settings['ONLY_ACTIVE_ARCH'] = 'NO'
   settings['SKIP_INSTALL'] = 'NO'
+  
+  # Prevent CopyAndPreserveArchs task duplication collision
+  settings['DEPLOYMENT_POSTPROCESSING'] = 'NO'
+  settings['STRIP_INSTALLED_PRODUCT'] = 'NO'
+  
   settings['ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES'] = 'YES'
   settings['APP_INTENTS_ENABLE_METADATA_EXTRACTION'] = 'NO'
   settings['CLANG_WARN_STRICT_PROTOTYPES'] = 'NO'
