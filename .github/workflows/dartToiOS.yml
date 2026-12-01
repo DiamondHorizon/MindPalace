@@ -85,19 +85,15 @@ jobs:
             exit 1
           fi
 
-          WATCH_APP_PATH=""
-          if [ -d "../build/ios/Release-watchos/WaypointWatchApp/WaypointWatch.app" ]; then
-            WATCH_APP_PATH="../build/ios/Release-watchos/WaypointWatchApp/WaypointWatch.app"
-          else
-            WATCH_APP_PATH=$(find ../build -name "WaypointWatch.app" -type d | head -n 1)
-          fi
+          # Search for WaypointWatch.appex
+          WATCH_APP_PATH=$(find ../build -name "WaypointWatch.appex" -type d | head -n 1)
 
           if [ -n "$WATCH_APP_PATH" ] && [ -d "$WATCH_APP_PATH" ]; then
-            mkdir -p Payload/Runner.app/Watch
-            cp -r "$WATCH_APP_PATH" Payload/Runner.app/Watch/
-            echo "Successfully embedded watch app from $WATCH_APP_PATH into Payload/Runner.app/Watch."
+            mkdir -p Payload/Runner.app/PlugIns
+            cp -r "$WATCH_APP_PATH" Payload/Runner.app/PlugIns/
+            echo "Successfully embedded watch extension from $WATCH_APP_PATH into Payload/Runner.app/PlugIns."
           else
-            echo "Error: WaypointWatch.app build output could not be found anywhere in build directory!"
+            echo "Error: WaypointWatch.appex build output could not be found anywhere in build directory!"
             exit 1
           fi
 
