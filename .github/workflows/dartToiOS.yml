@@ -68,38 +68,34 @@ jobs:
       - name: Build iOS Release
         run: flutter build ios --release --no-codesign --verbose
 
+      - name: Build watchOS App
+        run: |
+          xcodebuild \
+            -project ios/Runner.xcodeproj \
+            -target WaypointWatch \
+            -configuration Release \
+            -sdk watchos \
+            -destination 'generic/platform=watchOS' \
+            CONFIGURATION_BUILD_DIR="$(pwd)/build/watchos" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
       - name: Package App with Watch Payload
         run: |
-          cd ios
-          if [ ! -d "../build/ios/iphoneos" ]; then
-            echo "Error: build/ios/iphoneos directory does not exist!"
-            exit 1
-          fi
-
           mkdir -p Payload
-          
-          if [ -d "../build/ios/iphoneos/Runner.app" ]; then
-            cp -r ../build/ios/iphoneos/Runner.app Payload/
-          else
-            echo "Error: Runner.app not found in build output!"
+          cp -R build/ios/iphoneos/Runner.app Payload/
+
+          if [ ! -d "build/watchos/WaypointWatch.app" ]; then
+            echo "Error: build/watchos/WaypointWatch.app not found!"
+            find build -maxdepth 4
             exit 1
           fi
 
-          # Find the compiled watch extension bundle (.appex)
-          WATCH_APPEX_PATH=$(find ../build -name "WaypointWatch.appex" -type d | head -n 1)
-
-          if [ -n "$WATCH_APPEX_PATH" ] && [ -d "$WATCH_APPEX_PATH" ]; then
-            mkdir -p Payload/Runner.app/PlugIns
-            cp -r "$WATCH_APPEX_PATH" Payload/Runner.app/PlugIns/
-            echo "Successfully embedded watch extension from $WATCH_APPEX_PATH into Payload/Runner.app/PlugIns."
-          else
-            echo "Error: WaypointWatch.appex build output could not be found anywhere in build directory!"
-            exit 1
-          fi
+          mkdir -p Payload/Runner.app/Watch
+          cp -R build/watchos/WaypointWatch.app Payload/Runner.app/Watch/
+          echo "Embedded WaypointWatch.app into Payload/Runner.app/Watch/"
 
           zip -qq -r -9 FlutterIpaExport.ipa Payload
-          mv FlutterIpaExport.ipa ../
-          cd ..
 
       - name: Upload to release
         uses: svenstaro/upload-release-action@v2
