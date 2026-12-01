@@ -85,14 +85,8 @@ jobs:
             exit 1
           fi
 
-          WATCH_APP_PATH=""
-          if [ -d "../build/ios/Release-watchos-product/WaypointWatch.app" ]; then
-            WATCH_APP_PATH="../build/ios/Release-watchos-product/WaypointWatch.app"
-          elif [ -d "build/ios/Release-watchos-product/WaypointWatch.app" ]; then
-            WATCH_APP_PATH="build/ios/Release-watchos-product/WaypointWatch.app"
-          else
-            WATCH_APP_PATH=$(find ../build -name "WaypointWatch.app" -type d | head -n 1)
-          fi
+          # Robust recursive search for WaypointWatch.app across all build subdirectories
+          WATCH_APP_PATH=$(find ../build -name "WaypointWatch.app" -type d | head -n 1)
 
           if [ -n "$WATCH_APP_PATH" ] && [ -d "$WATCH_APP_PATH" ]; then
             mkdir -p Payload/Runner.app/Watch
