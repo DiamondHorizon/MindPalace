@@ -22,8 +22,6 @@
     <string>1</string>
     <key>WKApplication</key>
     <true/>
-    <key>WKWatchKitApp</key>
-    <true/>
     <key>WKCompanionAppBundleIdentifier</key>
     <string>com.example.mindpalace.66WBCP86PJ</string>
 </dict>
