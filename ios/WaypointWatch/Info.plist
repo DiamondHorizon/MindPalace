@@ -24,5 +24,10 @@
     <true/>
     <key>WKCompanionAppBundleIdentifier</key>
     <string>com.example.mindpalace.66WBCP86PJ</string>
+    <key>NSExtension</key>
+    <dict>
+        <key>NSExtensionPointIdentifier</key>
+        <string>com.apple.watchkit</string>
+    </dict>
 </dict>
 </plist>
