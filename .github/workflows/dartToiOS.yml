@@ -84,20 +84,15 @@ jobs:
           mkdir -p Payload
           cp -R build/ios/iphoneos/Runner.app Payload/
 
-          # Locate WaypointWatch.app automatically from Xcode's default build output location
+          # Locate WaypointWatch.app from Xcode build products
           WATCH_APP_PATH=$(find ~/Library/Developer/Xcode/DerivedData -name "WaypointWatch.app" -type d | grep "Release-watchos" | head -n 1)
-
-          if [ -z "$WATCH_APP_PATH" ] || [ ! -d "$WATCH_APP_PATH" ]; then
-            WATCH_APP_PATH=$(find . -name "WaypointWatch.app" -type d | head -n 1)
-          fi
 
           if [ -n "$WATCH_APP_PATH" ] && [ -d "$WATCH_APP_PATH" ]; then
             mkdir -p Payload/Runner.app/Watch
             cp -R "$WATCH_APP_PATH" Payload/Runner.app/Watch/
-            echo "Successfully embedded watch app from $WATCH_APP_PATH into Payload/Runner.app/Watch/"
+            echo "Successfully embedded WaypointWatch.app into Payload/Runner.app/Watch/"
           else
-            echo "Error: WaypointWatch.app build output could not be found!"
-            find ~/Library/Developer/Xcode/DerivedData -maxdepth 5 || true
+            echo "Error: WaypointWatch.app build output not found!"
             exit 1
           fi
 
