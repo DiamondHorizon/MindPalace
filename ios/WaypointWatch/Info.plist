@@ -9,7 +9,7 @@
     <key>CFBundleExecutable</key>
     <string>$(EXECUTABLE_NAME)</string>
     <key>CFBundleIdentifier</key>
-    <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+    <string>com.example.mindpalace.66WBCP86PJ.watchkitapp</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
@@ -22,7 +22,5 @@
     <string>1</string>
     <key>WKApplication</key>
     <true/>
-    <key>WKCompanionAppBundleIdentifier</key>
-    <string>com.example.mindpalace.66WBCP86PJ</string>
 </dict>
 </plist>
