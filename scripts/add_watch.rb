@@ -4,23 +4,32 @@ require 'set'
 project_path = 'ios/Runner.xcodeproj'
 project = Xcodeproj::Project.open(project_path)
 
-existing = project.targets.find { |t| t.name == 'WaypointWatch' }
-existing.remove_from_project if existing
+# Clean up existing targets if present
+existing_app = project.targets.find { |t| t.name == 'WaypointWatch' }
+existing_app.remove_from_project if existing_app
 
-puts "Creating watch target as a standard application container..."
+existing_ext = project.targets.find { |t| t.name == 'WaypointWatchExtension' }
+existing_ext.remove_from_project if existing_ext
+
+puts "Creating WatchKit 2 container and extension targets..."
+
+# 1. Create the Watch App container target (watchapp2)
 watch_target = project.new_target(:application, 'WaypointWatch', :watchos, '10.0')
-# Use standard application type to avoid the watchapp2 CopyAndPreserveArchs collision
-watch_target.product_type = 'com.apple.product-type.application'
+watch_target.product_type = 'com.apple.product-type.application.watchapp2'
+
+# 2. Create the WatchKit Extension target (where your SwiftUI code and logic live)
+ext_target = project.new_target(:watch2_extension, 'WaypointWatchExtension', :watchos, '10.0')
+ext_target.product_type = 'com.apple.product-type.watchkit2-extension'
 
 runner_target = project.targets.find { |t| t.name == 'Runner' }
 if runner_target
   runner_target.dependencies.each do |dep|
     dep.remove_from_project if dep.target == watch_target
   end
-  # Add WaypointWatch as a proper dependency of Runner so Xcode links them natively
   runner_target.add_dependency(watch_target)
 end
 
+# Configure Watch App Build Settings
 watch_target.build_configurations.each do |config|
   settings = config.build_settings
   settings['PRODUCT_NAME'] = 'WaypointWatch'
@@ -32,19 +41,39 @@ watch_target.build_configurations.each do |config|
   settings['CODE_SIGN_STYLE'] = 'Automatic'
   settings['SDKROOT'] = 'watchos'
   settings['SUPPORTED_PLATFORMS'] = 'watchos watchsimulator'
-  settings['ARCHS'] = 'arm64'
+  settings['ARCHS'] = 'arm64_32 arm64'
   settings['ONLY_ACTIVE_ARCH'] = 'NO'
   settings['SKIP_INSTALL'] = 'NO'
-  
-  settings['ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES'] = 'YES'
-  settings['APP_INTENTS_ENABLE_METADATA_EXTRACTION'] = 'NO'
-  settings['CLANG_WARN_STRICT_PROTOTYPES'] = 'NO'
-  settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
 end
 
+# Configure WatchKit Extension Build Settings
+ext_target.build_configurations.each do |config|
+  settings = config.build_settings
+  settings['PRODUCT_NAME'] = 'WaypointWatchExtension'
+  settings['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.example.mindpalace.66WBCP86PJ.watchkitapp.watchkitextension'
+  settings['INFOPLIST_FILE'] = 'WaypointWatch/ExtensionInfo.plist'
+  settings['WATCHOS_DEPLOYMENT_TARGET'] = '10.0'
+  settings['TARGETED_DEVICE_FAMILY'] = '4'
+  settings['SWIFT_VERSION'] = '5.0'
+  settings['CODE_SIGN_STYLE'] = 'Automatic'
+  settings['SDKROOT'] = 'watchos'
+  settings['SUPPORTED_PLATFORMS'] = 'watchos watchsimulator'
+  settings['ARCHS'] = 'arm64_32 arm64'
+  settings['ONLY_ACTIVE_ARCH'] = 'NO'
+  settings['SKIP_INSTALL'] = 'NO'
+  settings['ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES'] = 'YES'
+end
+
+# Link the extension into the watch app container
+watch_target.add_dependency(ext_target)
+watch_target.add_app_extension_target(ext_target)
+
+# Populate file references
 watch_group = project.main_group.find_subpath('WaypointWatch', true)
 watch_group.set_source_tree('<group>')
-watch_group.files.to_a.each(&:remove_from_project)
+watch_group.files.to_a.each do |f|
+  f.remove_from_project if f.path && f.path.include?('WaypointWatch')
+end
 
 Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
   next if File.directory?(file_path)
@@ -52,7 +81,7 @@ Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
   file_ref = watch_group.new_file(relative_path)
 
   if file_path.end_with?('.swift')
-    watch_target.source_build_phase.add_file_reference(file_ref)
+    ext_target.source_build_phase.add_file_reference(file_ref)
   elsif file_path.end_with?('.xcassets')
     watch_target.resources_build_phase.add_file_reference(file_ref)
   end
@@ -60,6 +89,7 @@ end
 
 watch_target.product_reference.path = 'WaypointWatch.app'
 
+# Create shared scheme for building
 schemes_dir = Xcodeproj::XCScheme.shared_data_dir(project_path)
 FileUtils.mkdir_p(schemes_dir)
 scheme_path = File.join(schemes_dir, 'WaypointWatch.xcscheme')
@@ -71,4 +101,4 @@ unless File.exist?(scheme_path)
 end
 
 project.save
-puts "WaypointWatch target configured cleanly."
+puts "Successfully configured Watch app container and extension targets."
