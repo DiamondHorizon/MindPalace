@@ -9,7 +9,7 @@ existing.remove_from_project if existing
 
 puts "Creating watch target as a standard application container..."
 watch_target = project.new_target(:application, 'WaypointWatch', :watchos, '10.0')
-# Use standard application type to avoid watchapp2 CopyAndPreserveArchs task collisions
+# Use standard application type to avoid the watchapp2 CopyAndPreserveArchs collision
 watch_target.product_type = 'com.apple.product-type.application'
 
 runner_target = project.targets.find { |t| t.name == 'Runner' }
@@ -17,6 +17,8 @@ if runner_target
   runner_target.dependencies.each do |dep|
     dep.remove_from_project if dep.target == watch_target
   end
+  # Add WaypointWatch as a proper dependency of Runner so Xcode links them natively
+  runner_target.add_dependency(watch_target)
 end
 
 watch_target.build_configurations.each do |config|
