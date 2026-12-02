@@ -7,7 +7,7 @@ project = Xcodeproj::Project.open(project_path)
 existing = project.targets.find { |t| t.name == 'WaypointWatch' }
 existing.remove_from_project if existing
 
-puts "Creating watchapp2 target with full multi-architecture support..."
+puts "Creating watchapp2 target..."
 watch_target = project.new_target(:application, 'WaypointWatch', :watchos, '10.0')
 watch_target.product_type = 'com.apple.product-type.application.watchapp2'
 
@@ -30,12 +30,11 @@ watch_target.build_configurations.each do |config|
   settings['SDKROOT'] = 'watchos'
   settings['SUPPORTED_PLATFORMS'] = 'watchos watchsimulator'
   
-  # CRITICAL: Include arm64_32 for physical Apple Watches alongside arm64
-  settings['ARCHS'] = 'arm64_32 arm64'
-  settings['ONLY_ACTIVE_ARCH'] = 'NO'
+  # Single architecture to avoid CreateUniversalBinary collisions
+  settings['ARCHS'] = 'arm64'
+  settings['ONLY_ACTIVE_ARCH'] = 'YES'
   settings['SKIP_INSTALL'] = 'NO'
   
-  # Prevent CopyAndPreserveArchs task collisions
   settings['DEPLOYMENT_POSTPROCESSING'] = 'NO'
   settings['STRIP_INSTALLED_PRODUCT'] = 'NO'
   settings['COPY_PHASE_STRIP'] = 'NO'
@@ -47,7 +46,6 @@ watch_target.build_configurations.each do |config|
   settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
 end
 
-# Strip out conflicting copy phases that trigger the "Multiple commands produce" error
 watch_target.build_phases.reject! do |phase|
   phase.is_a?(Xcodeproj::Project::Object::PBXCopyFilesBuildPhase) ||
   phase.is_a?(Xcodeproj::Project::Object::PBXShellScriptBuildPhase)
