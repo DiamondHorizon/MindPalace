@@ -26,7 +26,6 @@ if runner_target
   runner_target.dependencies.each do |dep|
     dep.remove_from_project if dep.target == watch_target
   end
-  runner_target.add_dependency(watch_target)
 end
 
 # Configure Watch App Build Settings
