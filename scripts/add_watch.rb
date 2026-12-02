@@ -7,10 +7,9 @@ project = Xcodeproj::Project.open(project_path)
 existing = project.targets.find { |t| t.name == 'WaypointWatch' }
 existing.remove_from_project if existing
 
-puts "Creating clean standard application target..."
+puts "Creating watchapp2 target with full multi-architecture support..."
 watch_target = project.new_target(:application, 'WaypointWatch', :watchos, '10.0')
-# Use standard application product type to bypass watchapp2 CopyAndPreserveArchs task collisions
-watch_target.product_type = 'com.apple.product-type.application'
+watch_target.product_type = 'com.apple.product-type.application.watchapp2'
 
 runner_target = project.targets.find { |t| t.name == 'Runner' }
 if runner_target
@@ -30,11 +29,13 @@ watch_target.build_configurations.each do |config|
   settings['CODE_SIGN_STYLE'] = 'Automatic'
   settings['SDKROOT'] = 'watchos'
   settings['SUPPORTED_PLATFORMS'] = 'watchos watchsimulator'
-  settings['ARCHS'] = 'arm64'
+  
+  # CRITICAL: Include arm64_32 for physical Apple Watches alongside arm64
+  settings['ARCHS'] = 'arm64_32 arm64'
   settings['ONLY_ACTIVE_ARCH'] = 'NO'
   settings['SKIP_INSTALL'] = 'NO'
   
-  # Prevent duplicate task outputs in watchapp2 targets
+  # Prevent CopyAndPreserveArchs task collisions
   settings['DEPLOYMENT_POSTPROCESSING'] = 'NO'
   settings['STRIP_INSTALLED_PRODUCT'] = 'NO'
   settings['COPY_PHASE_STRIP'] = 'NO'
@@ -46,9 +47,10 @@ watch_target.build_configurations.each do |config|
   settings['SWIFT_TREAT_WARNINGS_AS_ERRORS'] = 'NO'
 end
 
-# Remove any conflicting copy build phases that trigger duplicate production paths
+# Strip out conflicting copy phases that trigger the "Multiple commands produce" error
 watch_target.build_phases.reject! do |phase|
-  phase.is_a?(Xcodeproj::Project::Object::PBXCopyFilesBuildPhase)
+  phase.is_a?(Xcodeproj::Project::Object::PBXCopyFilesBuildPhase) ||
+  phase.is_a?(Xcodeproj::Project::Object::PBXShellScriptBuildPhase)
 end
 
 watch_group = project.main_group.find_subpath('WaypointWatch', true)
@@ -80,4 +82,4 @@ unless File.exist?(scheme_path)
 end
 
 project.save
-puts "WaypointWatch target configured as watchapp2 application."
+puts "WaypointWatch target successfully configured."
