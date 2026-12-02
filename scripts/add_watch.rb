@@ -69,7 +69,7 @@ watch_target.add_dependency(ext_target)
 
 # Add a Copy Files build phase to embed the extension inside WaypointWatch.app/PlugIns/
 embed_phase = watch_target.new_copy_files_build_phase('Embed App Extensions')
-embed_phase.symbol_dst_subfolder_spec = 13 # Fixed: Integer value 13 for PlugIns subfolder
+embed_phase.symbol_dst_subfolder_spec = :plugins # Fixed: Use symbol :plugins instead of raw integer
 embed_phase.dst_path = '$(CONTENTS_FOLDER_PATH)/PlugIns'
 file_ref = ext_target.product_reference
 build_file = embed_phase.add_file_reference(file_ref)
