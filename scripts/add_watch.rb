@@ -17,7 +17,7 @@ puts "Creating WatchKit 2 container and extension targets..."
 watch_target = project.new_target(:application, 'WaypointWatch', :watchos, '10.0')
 watch_target.product_type = 'com.apple.product-type.application.watchapp2'
 
-# 2. Create the WatchKit Extension target (where your SwiftUI code and logic live)
+# 2. Create the WatchKit Extension target
 ext_target = project.new_target(:watch2_extension, 'WaypointWatchExtension', :watchos, '10.0')
 ext_target.product_type = 'com.apple.product-type.watchkit2-extension'
 
@@ -64,11 +64,18 @@ ext_target.build_configurations.each do |config|
   settings['ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES'] = 'YES'
 end
 
-# Link the extension into the watch app container
+# Establish target dependency so the extension builds before the app
 watch_target.add_dependency(ext_target)
-watch_target.add_app_extension_target(ext_target)
 
-# Populate file references
+# Add a Copy Files build phase to embed the extension inside WaypointWatch.app/PlugIns/
+embed_phase = watch_target.new_copy_files_build_phase('Embed App Extensions')
+embed_phase.symbol_dst_subfolder_spec = '13' # Products Directory / PlugIns subfolder (dstSubfolderSpec = 13 for PlugIns)
+embed_phase.dst_path = '$(CONTENTS_FOLDER_PATH)/PlugIns'
+file_ref = ext_target.product_reference
+build_file = embed_phase.add_file_reference(file_ref)
+build_file.settings = { 'ATTRIBUTES' => ['RemoveHeadersOnCopy'] }
+
+# Populate file references for source files
 watch_group = project.main_group.find_subpath('WaypointWatch', true)
 watch_group.set_source_tree('<group>')
 watch_group.files.to_a.each do |f|
@@ -78,12 +85,12 @@ end
 Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
   next if File.directory?(file_path)
   relative_path = file_path.sub(/^ios\//, '')
-  file_ref = watch_group.new_file(relative_path)
+  file_ref_item = watch_group.new_file(relative_path)
 
   if file_path.end_with?('.swift')
-    ext_target.source_build_phase.add_file_reference(file_ref)
+    ext_target.source_build_phase.add_file_reference(file_ref_item)
   elsif file_path.end_with?('.xcassets')
-    watch_target.resources_build_phase.add_file_reference(file_ref)
+    watch_target.resources_build_phase.add_file_reference(file_ref_item)
   end
 end
 
@@ -101,4 +108,4 @@ unless File.exist?(scheme_path)
 end
 
 project.save
-puts "Successfully configured Watch app container and extension targets."
+puts "Successfully configured Watch app container and extension targets with native embedding."
