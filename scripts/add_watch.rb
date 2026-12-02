@@ -9,7 +9,7 @@ existing.remove_from_project if existing
 
 puts "Creating watch target as a standard application container..."
 watch_target = project.new_target(:application, 'WaypointWatch', :watchos, '10.0')
-# Use standard application type to avoid the watchapp2 CopyAndPreserveArchs collision
+# Use standard application type to avoid watchapp2 CopyAndPreserveArchs task collisions
 watch_target.product_type = 'com.apple.product-type.application'
 
 runner_target = project.targets.find { |t| t.name == 'Runner' }
