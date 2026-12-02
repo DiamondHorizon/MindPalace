@@ -51,5 +51,7 @@
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>WKAppBundleIdentifier</key>
+	<string>com.example.mindpalace.66WBCP86PJ.watchkitapp</string>
 </dict>
 </plist>
