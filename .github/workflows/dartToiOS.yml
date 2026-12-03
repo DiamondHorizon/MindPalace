@@ -85,15 +85,24 @@ jobs:
           mkdir -p Payload
           cp -R build/ios/iphoneos/Runner.app Payload/
       
-          # Reliably locate WaypointWatch.app from the explicit derivedDataPath
+          # Locate both WaypointWatch.app and WaypointWatchExtension.appex from DerivedData
           WATCH_APP_PATH=$(find build/derived_data -name "WaypointWatch.app" -type d | grep "Release-watchos" | head -n 1)
+          WATCH_EXT_PATH=$(find build/derived_data -name "WaypointWatchExtension.appex" -type d | grep "Release-watchos" | head -n 1)
       
-          if [ -n "$WATCH_APP_PATH" ] && [ -d "$WATCH_APP_PATH" ]; then
+          if [ -n "$WATCH_APP_PATH" ] && [ -d "$WATCH_APP_PATH" ] && [ -n "$WATCH_EXT_PATH" ] && [ -d "$WATCH_EXT_PATH" ]; then
+            # Create the required Watch directory inside the iOS app
             mkdir -p Payload/Runner.app/Watch
+            
+            # Copy the Watch App container
             cp -R "$WATCH_APP_PATH" Payload/Runner.app/Watch/
-            echo "Successfully embedded WaypointWatch.app into Payload/Runner.app/Watch/"
+            
+            # Explicitly create the PlugIns directory inside the Watch App container and embed the extension!
+            mkdir -p Payload/Runner.app/Watch/WaypointWatch.app/PlugIns
+            cp -R "$WATCH_EXT_PATH" Payload/Runner.app/Watch/WaypointWatch.app/PlugIns/
+            
+            echo "Successfully embedded WaypointWatch.app and WaypointWatchExtension.appex into Payload/Runner.app/Watch/"
           else
-            echo "Error: WaypointWatch.app build output not found!"
+            echo "Error: WaypointWatch build outputs not found in DerivedData!"
             exit 1
           fi
       
