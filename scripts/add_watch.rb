@@ -13,9 +13,9 @@ existing_ext.remove_from_project if existing_ext
 
 puts "Creating WatchKit 2 container and extension targets..."
 
-# 1. Create the Watch App container target as a modern standalone watch app
+# 1. Create the Watch App container target using the correct watchapp2 product type
 watch_target = project.new_target(:application, 'WaypointWatch', :watchos, '10.0')
-watch_target.product_type = 'com.apple.product-type.application'
+watch_target.product_type = 'com.apple.product-type.application.watchapp2'
 
 # 2. Create the WatchKit Extension target
 ext_target = project.new_target(:watch2_extension, 'WaypointWatchExtension', :watchos, '10.0')
@@ -43,6 +43,8 @@ watch_target.build_configurations.each do |config|
   settings['ARCHS'] = 'arm64_32 arm64'
   settings['ONLY_ACTIVE_ARCH'] = 'NO'
   settings['SKIP_INSTALL'] = 'NO'
+  # Ensure watch app container generates a stub executable binary
+  settings['MACH_O_TYPE'] = 'mh_execute'
 end
 
 # Configure WatchKit Extension Build Settings
