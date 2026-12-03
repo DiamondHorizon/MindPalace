@@ -79,30 +79,23 @@ jobs:
             -derivedDataPath build/derived_data \
             CODE_SIGNING_ALLOWED=NO \
             build
-      
+
       - name: Package App with Watch Payload
         run: |
           mkdir -p Payload
           cp -R build/ios/iphoneos/Runner.app Payload/
-      
+
           WATCH_APP_PATH=$(find build/derived_data -name "WaypointWatch.app" -type d | grep "Release-watchos" | head -n 1)
-      
+
           if [ -n "$WATCH_APP_PATH" ] && [ -d "$WATCH_APP_PATH" ]; then
             mkdir -p Payload/Runner.app/Watch
             cp -R "$WATCH_APP_PATH" Payload/Runner.app/Watch/
-            
-            # Diagnostic check: Ensure the executable exists inside the copied watch app bundle
-            if [ ! -f "Payload/Runner.app/Watch/WaypointWatch.app/WaypointWatch" ]; then
-              echo "Warning: Executable missing! Listing contents of built watch app:"
-              ls -la "Payload/Runner.app/Watch/WaypointWatch.app/"
-            fi
-      
-            echo "Successfully embedded WaypointWatch.app into Payload/Runner.app/Watch/"
+            echo "Successfully embedded standalone WaypointWatch.app into Payload/Runner.app/Watch/"
           else
             echo "Error: WaypointWatch build output not found in DerivedData!"
             exit 1
           fi
-      
+
           zip -qq -r -9 FlutterIpaExport.ipa Payload
 
       - name: Upload to release
