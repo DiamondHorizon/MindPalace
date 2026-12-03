@@ -23,13 +23,6 @@ if runner_target
     dep.remove_from_project if dep.target == watch_target
   end
   runner_target.add_dependency(watch_target)
-
-  # Add native "Embed Watch Content" build phase to Runner so Xcode nests the watch app correctly
-  embed_watch_phase = runner_target.new_copy_files_build_phase('Embed Watch Content')
-  embed_watch_phase.symbol_dst_subfolder_spec = :products_directory
-  embed_watch_phase.dst_path = '$(CONTENTS_FOLDER_PATH)/Watch'
-  build_file = embed_watch_phase.add_file_reference(watch_target.product_reference)
-  build_file.settings = { 'ATTRIBUTES' => ['RemoveHeadersOnCopy', 'CodeSignOnCopy'] }
 end
 
 # Configure Watch App Build Settings
