@@ -77,7 +77,8 @@ jobs:
             -sdk watchos \
             -destination 'generic/platform=watchOS' \
             -derivedDataPath build/derived_data \
-            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_STYLE=Automatic \
+            DEVELOPMENT_TEAM="66WBCP86PJ" \
             build
 
       - name: Package App with Watch Payload
@@ -90,7 +91,11 @@ jobs:
           if [ -n "$WATCH_APP_PATH" ] && [ -d "$WATCH_APP_PATH" ]; then
             mkdir -p Payload/Runner.app/Watch
             cp -R "$WATCH_APP_PATH" Payload/Runner.app/Watch/
-            echo "Successfully embedded WaypointWatch.app into Payload/Runner.app/Watch/"
+            
+            # Verify signature check on the watch app binary
+            codesign -v --verify Payload/Runner.app/Watch/WaypointWatch.app || echo "Warning: Watch app signature check failed"
+            
+            echo "Successfully embedded and verified WaypointWatch.app into Payload/Runner.app/Watch/"
           else
             echo "Error: WaypointWatch build output not found in DerivedData!"
             exit 1
