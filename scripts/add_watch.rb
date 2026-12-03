@@ -22,6 +22,8 @@ if runner_target
   runner_target.dependencies.each do |dep|
     dep.remove_from_project if dep.target == watch_target
   end
+  # Add dependency from Runner to the Watch app so Xcode builds them together
+  runner_target.add_dependency(watch_target)
 end
 
 # Configure Watch App Build Settings
@@ -51,7 +53,6 @@ end
 
 Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
   next if File.directory?(file_path)
-  # Skip old extension plist if it exists
   next if file_path.include?('ExtensionInfo.plist')
   
   relative_path = file_path.sub(/^ios\//, '')
@@ -78,4 +79,4 @@ unless File.exist?(scheme_path)
 end
 
 project.save
-puts "Successfully configured standalone WaypointWatch target."
+puts "Successfully configured standalone WaypointWatch target with Runner dependency."
