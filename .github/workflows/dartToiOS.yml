@@ -79,6 +79,7 @@ jobs:
             -derivedDataPath build/derived_data \
             CODE_SIGN_STYLE=Automatic \
             DEVELOPMENT_TEAM="66WBCP86PJ" \
+            -allowProvisioningUpdates \
             build
 
       - name: Package App with Watch Payload
