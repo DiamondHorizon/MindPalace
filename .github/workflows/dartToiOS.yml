@@ -90,7 +90,7 @@ jobs:
           if [ -n "$WATCH_APP_PATH" ] && [ -d "$WATCH_APP_PATH" ]; then
             mkdir -p Payload/Runner.app/Watch
             cp -R "$WATCH_APP_PATH" Payload/Runner.app/Watch/
-            echo "Successfully embedded standalone WaypointWatch.app into Payload/Runner.app/Watch/"
+            echo "Successfully embedded WaypointWatch.app into Payload/Runner.app/Watch/"
           else
             echo "Error: WaypointWatch build output not found in DerivedData!"
             exit 1
