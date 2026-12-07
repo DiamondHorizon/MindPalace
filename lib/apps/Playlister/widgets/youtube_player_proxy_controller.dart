@@ -23,6 +23,18 @@ class YoutubePlayerProxyController implements YoutubePlayerController {
     await delegate?.loadVideo(videoId);
   }
 
+  Future<void> setVolume(double volume) async {
+    await delegate?.setVolume(volume);
+  }
+
+  Future<void> setPlaybackRate(double rate) async {
+    await delegate?.setPlaybackRate(rate);
+  }
+
+  Future<void> setLooping(bool isLooping) async {
+    await delegate?.setLooping(isLooping);
+  }
+
   @override
   set onTrackEnded(void Function()? callback) {
     if (delegate != null) {

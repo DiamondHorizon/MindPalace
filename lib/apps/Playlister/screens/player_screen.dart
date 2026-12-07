@@ -1,6 +1,10 @@
+import 'dart:async';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:hive_ce/hive.dart';
 import '../widgets/youtube_audio_player_view.dart';
 import '../widgets/youtube_player_proxy_controller.dart';
+import '../audio_player_service.dart';
 
 class PlayerScreen extends StatefulWidget {
   final String initialSongTitle;
@@ -8,6 +12,8 @@ class PlayerScreen extends StatefulWidget {
   final String initialThumbnailUrl;
   final String initialVideoId;
   final List<dynamic> playlistTracks;
+  final dynamic playlistKey;
+  final int? initialSeekSeconds;
 
   const PlayerScreen({
     super.key,
@@ -16,6 +22,8 @@ class PlayerScreen extends StatefulWidget {
     required this.initialThumbnailUrl,
     required this.initialVideoId,
     required this.playlistTracks,
+    this.playlistKey,
+    this.initialSeekSeconds,
   });
 
   @override
@@ -24,69 +32,176 @@ class PlayerScreen extends StatefulWidget {
 
 class _PlayerScreenState extends State<PlayerScreen> {
   final YoutubePlayerProxyController _playerController = YoutubePlayerProxyController();
+  final AudioPlayerService _audioService = AudioPlayerService();
+  
   bool _isPlaying = true;
+  bool _isLooping = false;
+  bool _isLoading = true; 
+  bool _isRateLimited = false; 
+  Timer? _rateLimitResetTimer;
+
+  double _volume = 100.0;
+  double _playbackRate = 1.0;
+
   late int currentIndex;
   late String activeVideoId;
+  Box? _settingsBox;
 
-  // Track playback position state for the progress bar
   Duration _position = Duration.zero;
-  Duration _duration = const Duration(minutes: 3); // Default placeholder until loaded
+  Duration _duration = const Duration(minutes: 3);
+  bool _hasInitialSeekApplied = false;
+  int _loadGeneration = 0; 
+  StreamSubscription? _rateLimitSub;
 
   @override
   void initState() {
     super.initState();
-    print('DEBUG [PlayerScreen]: Initialized with videoId: ${widget.initialVideoId}');
-
     activeVideoId = widget.initialVideoId;
 
     if (widget.playlistTracks.isNotEmpty) {
-      currentIndex = widget.playlistTracks.indexWhere((t) => t['id'] == widget.initialVideoId);
+      currentIndex = widget.playlistTracks.indexWhere((t) => (t as Map)['id'] == widget.initialVideoId);
       if (currentIndex == -1) currentIndex = 0;
     } else {
       currentIndex = 0;
     }
 
-    // Bind proxy controller listeners once the frame mounts
+    _rateLimitSub = _audioService.onRateLimited.listen((_) {
+      if (mounted) {
+        setState(() {
+          _isRateLimited = true;
+        });
+        
+        _rateLimitResetTimer?.cancel();
+        _rateLimitResetTimer = Timer(const Duration(seconds: 5), () {
+          if (mounted) {
+            setState(() {
+              _isRateLimited = false;
+            });
+          }
+        });
+      }
+    });
+
+    _loadSavedPreferences().then((_) {
+      _refillPrefetchWindow();
+    });
+
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      // 1. Listen to automatic track completion to play the next song
       _playerController.onTrackEnded = () {
         if (widget.playlistTracks.isNotEmpty && currentIndex < widget.playlistTracks.length - 1) {
-          print("PLAYLIST: Auto-advancing to next track index ${currentIndex + 1}");
           _playTrackAt(currentIndex + 1);
-        } else {
-          print("PLAYLIST: Reached end of playlist.");
         }
       };
 
-      // 2. Listen to position changes for the progress bar
       _playerController.onPositionChanged = (position, duration) {
         if (mounted) {
           setState(() {
             _position = position;
+            if (_isLoading && position > const Duration(milliseconds: 100)) {
+              _isLoading = false;
+            }
             if (duration > Duration.zero) {
               _duration = duration;
             }
           });
+
+          if (!_hasInitialSeekApplied && widget.initialSeekSeconds != null && widget.initialSeekSeconds! > 0 && duration > Duration.zero) {
+            _hasInitialSeekApplied = true;
+            _playerController.seekTo(widget.initialSeekSeconds!);
+          }
+
+          if (widget.playlistKey != null && _settingsBox != null && _settingsBox!.isOpen) {
+            _settingsBox?.put('last_video_id_${widget.playlistKey}', activeVideoId);
+            _settingsBox?.put('last_position_${widget.playlistKey}', position.inSeconds);
+          }
         }
       };
     });
   }
 
-  void _playTrackAt(int index) {
+  @override
+  void dispose() {
+    _rateLimitSub?.cancel();
+    _rateLimitResetTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _loadSavedPreferences() async {
+    try {
+      _settingsBox = Hive.isBoxOpen('player_settings') 
+          ? Hive.box('player_settings') 
+          : await Hive.openBox('player_settings');
+          
+      setState(() {
+        _volume = (_settingsBox?.get('volume', defaultValue: 100.0) as num?)?.toDouble() ?? 100.0;
+        _playbackRate = (_settingsBox?.get('playback_rate', defaultValue: 1.0) as num?)?.toDouble() ?? 1.0;
+        _isLooping = _settingsBox?.get('is_looping', defaultValue: false) as bool? ?? false;
+      });
+
+      await _playerController.setVolume(_volume);
+      await _playerController.setPlaybackRate(_playbackRate);
+      await _playerController.setLooping(_isLooping);
+    } catch (e) {
+      print("SETTINGS_LOAD_ERROR: $e");
+    }
+  }
+
+  void _refillPrefetchWindow() async {
+    const int prefetchWindowSize = 5;
+    
+    if (!_audioService.isCached(activeVideoId)) {
+      await _audioService.prefetchVideo(activeVideoId);
+    }
+
+    for (int i = 1; i <= prefetchWindowSize; i++) {
+      int targetIndex = currentIndex + i;
+      if (widget.playlistTracks.isNotEmpty && targetIndex < widget.playlistTracks.length) {
+        final track = widget.playlistTracks[targetIndex] as Map?;
+        final String? videoId = track?['id'] as String?;
+        if (videoId != null && videoId.isNotEmpty) {
+          if (!_audioService.isCached(videoId)) {
+            await Future.delayed(const Duration(milliseconds: 400));
+            await _audioService.prefetchVideo(videoId);
+          }
+        }
+      }
+    }
+  }
+
+  void _playTrackAt(int index) async {
     if (widget.playlistTracks.isEmpty) return;
     if (index < 0 || index >= widget.playlistTracks.length) return;
     
+    final int currentGen = ++_loadGeneration;
+
     setState(() {
       currentIndex = index;
-      final track = widget.playlistTracks[currentIndex];
-      activeVideoId = track['id'] ?? '';
+      final track = widget.playlistTracks[currentIndex] as Map?;
+      activeVideoId = track?['id'] as String? ?? '';
       _isPlaying = true;
+      _isLoading = true; 
       _position = Duration.zero;
+      _duration = const Duration(minutes: 3); 
+      _hasInitialSeekApplied = true; 
     });
     
-    print('DEBUG [PlayerScreen]: Switched track to index $currentIndex, videoId: $activeVideoId');
+    _refillPrefetchWindow();
+
     if (activeVideoId.isNotEmpty) {
-      _playerController.loadVideo(activeVideoId);
+      if (_loadGeneration != currentGen) return;
+
+      await _playerController.loadVideo(activeVideoId);
+      
+      if (_loadGeneration != currentGen) return;
+
+      await _playerController.setVolume(_volume);
+      await _playerController.setPlaybackRate(_playbackRate);
+      await _playerController.setLooping(_isLooping);
+
+      if (widget.playlistKey != null && _settingsBox != null && _settingsBox!.isOpen) {
+        _settingsBox?.put('last_video_id_${widget.playlistKey}', activeVideoId);
+        _settingsBox?.put('last_position_${widget.playlistKey}', 0);
+      }
     }
   }
 
@@ -101,6 +216,185 @@ class _PlayerScreenState extends State<PlayerScreen> {
     });
   }
 
+  void _toggleLoop() async {
+    final newLoopState = !_isLooping;
+    setState(() {
+      _isLooping = newLoopState;
+    });
+    await _playerController.setLooping(newLoopState);
+    await _settingsBox?.put('is_looping', newLoopState);
+  }
+
+  void _copyYoutubeLink(String videoId) {
+    final url = 'https://www.youtube.com/watch?v=$videoId';
+    Clipboard.setData(ClipboardData(text: url));
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('YouTube link copied to clipboard!'),
+        duration: Duration(seconds: 2),
+      ),
+    );
+  }
+
+  void _showQueueBottomSheet() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF1E1E1E),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (context) {
+        return Container(
+          padding: const EdgeInsets.symmetric(vertical: 20),
+          height: MediaQuery.of(context).size.height * 0.6,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Playback Queue',
+                      style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+                    ),
+                    Text(
+                      '${widget.playlistTracks.length} tracks',
+                      style: TextStyle(color: Colors.grey.shade400, fontSize: 14),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(color: Colors.white24),
+              Expanded(
+                child: widget.playlistTracks.isEmpty
+                    ? const Center(child: Text('Queue is empty', style: TextStyle(color: Colors.grey)))
+                    : ListView.builder(
+                        itemCount: widget.playlistTracks.length,
+                        itemBuilder: (context, index) {
+                          final track = widget.playlistTracks[index] as Map?;
+                          if (track == null) return const SizedBox.shrink();
+
+                          final isCurrent = index == currentIndex;
+                          final title = track['title'] as String? ?? 'Unknown Title';
+                          final artist = track['artist'] as String? ?? 'Unknown Artist';
+                          final thumbUrl = track['thumbnailUrl'] as String? ?? '';
+
+                          return ListTile(
+                            leading: ClipRRect(
+                              borderRadius: BorderRadius.circular(6),
+                              child: Image.network(
+                                thumbUrl,
+                                width: 44,
+                                height: 44,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => Container(
+                                  width: 44,
+                                  height: 44,
+                                  color: Colors.grey.shade900,
+                                  child: const Icon(Icons.music_note, color: Colors.white54, size: 20),
+                                ),
+                              ),
+                            ),
+                            title: Text(
+                              title,
+                              style: TextStyle(
+                                color: isCurrent ? Colors.cyanAccent : Colors.white,
+                                fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            subtitle: Text(
+                              artist,
+                              style: const TextStyle(color: Colors.grey, fontSize: 13),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            trailing: isCurrent
+                                ? const Icon(Icons.equalizer, color: Colors.cyanAccent)
+                                : null,
+                            onTap: () {
+                              Navigator.pop(context);
+                              _playTrackAt(index);
+                            },
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  void _showAddToPlaylistDialog(Map currentTrack) async {
+    Box? playlistsBox;
+    try {
+      playlistsBox = Hive.isBoxOpen('playlsiter_playlists') 
+          ? Hive.box('playlsiter_playlists') 
+          : await Hive.openBox('playlsiter_playlists');
+    } catch (_) {}
+
+    if (!mounted || playlistsBox == null) return;
+
+    showDialog(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          backgroundColor: const Color(0xFF1E1E1E),
+          title: const Text('Add to Playlist', style: TextStyle(color: Colors.white)),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: playlistsBox!.isEmpty
+                ? const Text('No other playlists found.', style: TextStyle(color: Colors.grey))
+                : ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: playlistsBox.length,
+                    itemBuilder: (context, index) {
+                      final key = playlistsBox!.keyAt(index);
+                      final playlist = playlistsBox.getAt(index) as Map?;
+                      if (playlist == null) return const SizedBox.shrink();
+
+                      final title = playlist['title'] as String? ?? 'Playlist';
+
+                      return ListTile(
+                        title: Text(title, style: const TextStyle(color: Colors.white)),
+                        trailing: const Icon(Icons.add_rounded, color: Colors.cyanAccent),
+                        onTap: () {
+                          final tracks = List.from(playlist['tracks'] as List? ?? []);
+                          tracks.add(currentTrack);
+
+                          playlistsBox!.put(key, {
+                            'id': playlist['id'],
+                            'title': title,
+                            'tracks': tracks,
+                            'youtubeUrl': playlist['youtubeUrl'],
+                            'updatedAt': DateTime.now().toIso8601String(),
+                          });
+
+                          Navigator.pop(context);
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text('Added to "$title"')),
+                          );
+                        },
+                      );
+                    },
+                  ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel', style: TextStyle(color: Colors.grey)),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   String _formatTime(Duration duration) {
     String twoDigits(int n) => n.toString().padLeft(2, '0');
     final minutes = twoDigits(duration.inMinutes.remainder(60));
@@ -110,17 +404,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final currentTrack = widget.playlistTracks.isNotEmpty && currentIndex < widget.playlistTracks.length
-        ? widget.playlistTracks[currentIndex] 
+    final Map currentTrack = (widget.playlistTracks.isNotEmpty && currentIndex < widget.playlistTracks.length)
+        ? (widget.playlistTracks[currentIndex] as Map? ?? {})
         : {
+            'id': widget.initialVideoId,
             'title': widget.initialSongTitle,
             'artist': widget.initialArtistName,
             'thumbnailUrl': widget.initialThumbnailUrl,
           };
 
-    // Ensure slider value doesn't exceed max duration bounds
     final double maxSeconds = _duration.inSeconds.toDouble() > 0 ? _duration.inSeconds.toDouble() : 1.0;
     final double currentSeconds = _position.inSeconds.toDouble().clamp(0.0, maxSeconds);
+    final String thumbnailUrl = (currentTrack['thumbnailUrl'] as String?) ?? widget.initialThumbnailUrl;
 
     return Scaffold(
       backgroundColor: const Color(0xFF000000),
@@ -136,29 +431,105 @@ class _PlayerScreenState extends State<PlayerScreen> {
           style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w500),
         ),
         centerTitle: true,
+        actions: [
+          if (_isRateLimited)
+            IconButton(
+              icon: const Icon(Icons.warning_amber_rounded, color: Colors.orangeAccent),
+              tooltip: 'YouTube Rate Limited (Backing off)',
+              onPressed: () {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('YouTube rate limit hit. Backing off temporarily...'),
+                    duration: Duration(seconds: 2),
+                  ),
+                );
+              },
+            ),
+          // View Queue Button
+          IconButton(
+            icon: const Icon(Icons.queue_music, color: Colors.cyanAccent),
+            tooltip: 'View Queue',
+            onPressed: _showQueueBottomSheet,
+          ),
+          IconButton(
+            icon: const Icon(Icons.link, color: Colors.white70),
+            tooltip: 'Copy YouTube Link',
+            onPressed: () => _copyYoutubeLink((currentTrack['id'] as String?) ?? activeVideoId),
+          ),
+          IconButton(
+            icon: const Icon(Icons.playlist_add, color: Colors.cyanAccent),
+            tooltip: 'Add to Playlist',
+            onPressed: () => _showAddToPlaylistDialog(currentTrack),
+          ),
+          PopupMenuButton<double>(
+            icon: Text('${_playbackRate}x', style: const TextStyle(color: Colors.cyanAccent, fontWeight: FontWeight.bold)),
+            onSelected: (rate) async {
+              setState(() => _playbackRate = rate);
+              await _playerController.setPlaybackRate(rate);
+              await _settingsBox?.put('playback_rate', rate);
+            },
+            itemBuilder: (context) => [
+              const PopupMenuItem(value: 0.5, child: Text('0.5x')),
+              const PopupMenuItem(value: 0.8, child: Text('0.8x')),
+              const PopupMenuItem(value: 1.0, child: Text('Normal (1.0x)')),
+              const PopupMenuItem(value: 1.25, child: Text('1.25x')),
+              const PopupMenuItem(value: 1.5, child: Text('1.5x')),
+              const PopupMenuItem(value: 2.0, child: Text('2.0x')),
+            ],
+          ),
+        ],
       ),
       body: Column(
         children: [
-          // Player View Container
-          Container(
-            height: 280,
-            width: double.infinity,
-            color: Colors.black,
+          SizedBox(
+            height: 0,
+            width: 0,
             child: YoutubeAudioPlayerView(
               videoId: activeVideoId,
               controller: _playerController,
             ),
           ),
-
+          const SizedBox(height: 20),
+          SizedBox(
+            height: 240,
+            width: 240,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: Image.network(
+                    thumbnailUrl,
+                    fit: BoxFit.cover,
+                    width: 240,
+                    height: 240,
+                    errorBuilder: (context, error, stackTrace) => Container(
+                      color: Colors.grey.shade900,
+                      child: const Icon(Icons.music_note, color: Colors.white54, size: 64),
+                    ),
+                  ),
+                ),
+                if (_isLoading)
+                  Container(
+                    decoration: BoxDecoration(
+                      color: Colors.black45,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: const Center(
+                      child: CircularProgressIndicator(color: Colors.cyanAccent),
+                    ),
+                  ),
+              ],
+            ),
+          ),
           Expanded(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24.0),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  // Song Title & Artist
                   Text(
-                    currentTrack['title'] ?? 'Unknown Title',
+                    (currentTrack['title'] as String?) ?? 'Unknown Title',
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 22,
@@ -170,17 +541,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    currentTrack['artist'] ?? widget.initialArtistName,
-                    style: const TextStyle(
-                      color: Colors.white54,
-                      fontSize: 16,
-                    ),
+                    (currentTrack['artist'] as String?) ?? widget.initialArtistName,
+                    style: const TextStyle(color: Colors.white54, fontSize: 16),
                     textAlign: TextAlign.center,
                   ),
-
-                  const SizedBox(height: 30),
-
-                  // Progress Bar Slider & Time Labels
+                  const SizedBox(height: 20),
                   Column(
                     children: [
                       SliderTheme(
@@ -200,8 +565,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
                               _position = Duration(seconds: value.toInt());
                             });
                           },
-                          onChangeEnd: (value) {
-                            _playerController.seekTo(value.toInt());
+                          onChangeEnd: (value) async {
+                            final targetSeconds = value.toInt().clamp(0, maxSeconds.toInt());
+                            await _playerController.seekTo(targetSeconds);
                           },
                         ),
                       ),
@@ -210,69 +576,70 @@ class _PlayerScreenState extends State<PlayerScreen> {
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text(
-                              _formatTime(_position),
-                              style: const TextStyle(color: Colors.white54, fontSize: 12),
-                            ),
-                            Text(
-                              _formatTime(_duration),
-                              style: const TextStyle(color: Colors.white54, fontSize: 12),
-                            ),
+                            Text(_formatTime(_position), style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                            Text(_formatTime(_duration), style: const TextStyle(color: Colors.white54, fontSize: 12)),
                           ],
                         ),
                       ),
                     ],
                   ),
-
-                  const SizedBox(height: 20),
-
-                  // Primary Music Controls Row (Previous, Play/Pause, Next)
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      const Icon(Icons.volume_down, color: Colors.white54, size: 20),
+                      Expanded(
+                        child: Slider(
+                          value: _volume,
+                          min: 0.0,
+                          max: 100.0,
+                          activeColor: Colors.cyanAccent,
+                          inactiveColor: Colors.white24,
+                          onChanged: (val) async {
+                            setState(() => _volume = val);
+                            await _playerController.setVolume(val);
+                          },
+                          onChangeEnd: (val) async {
+                            await _settingsBox?.put('volume', val);
+                          },
+                        ),
+                      ),
+                      const Icon(Icons.volume_up, color: Colors.white54, size: 20),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       IconButton(
-                        icon: const Icon(Icons.skip_previous, color: Colors.white, size: 36),
-                        onPressed: currentIndex > 0 
-                            ? () => _playTrackAt(currentIndex - 1) 
-                            : null,
-                      ),
-                      const SizedBox(width: 24),
-                      Container(
-                        decoration: const BoxDecoration(
-                          color: Colors.white,
-                          shape: BoxShape.circle,
+                        icon: Icon(
+                          Icons.repeat,
+                          color: _isLooping ? Colors.cyanAccent : Colors.white54,
+                          size: 28,
                         ),
+                        onPressed: _toggleLoop,
+                      ),
+                      const SizedBox(width: 16),
+                      IconButton(
+                        icon: const Icon(Icons.skip_previous, color: Colors.white, size: 36),
+                        onPressed: currentIndex > 0 ? () => _playTrackAt(currentIndex - 1) : null,
+                      ),
+                      const SizedBox(width: 20),
+                      Container(
+                        decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
                         child: IconButton(
-                          icon: Icon(
-                            _isPlaying ? Icons.pause : Icons.play_arrow,
-                            color: Colors.black,
-                            size: 36,
-                          ),
+                          icon: Icon(_isPlaying ? Icons.pause : Icons.play_arrow, color: Colors.black, size: 36),
                           onPressed: _togglePlayPause,
                         ),
                       ),
-                      const SizedBox(width: 24),
+                      const SizedBox(width: 20),
                       IconButton(
                         icon: const Icon(Icons.skip_next, color: Colors.white, size: 36),
                         onPressed: widget.playlistTracks.isNotEmpty && currentIndex < widget.playlistTracks.length - 1
                             ? () => _playTrackAt(currentIndex + 1)
                             : null,
                       ),
+                      const SizedBox(width: 44),
                     ],
-                  ),
-
-                  const SizedBox(height: 20),
-
-                  // Quick test buttons for debugging
-                  OutlinedButton(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.white54,
-                      side: const BorderSide(color: Colors.white24),
-                    ),
-                    onPressed: () async {
-                      await _playerController.loadVideo('dQw4w9WgXcQ');
-                    },
-                    child: const Text('Load Test Track (Rickroll)'),
                   ),
                 ],
               ),

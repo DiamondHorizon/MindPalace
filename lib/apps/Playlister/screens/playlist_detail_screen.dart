@@ -3,6 +3,9 @@ import 'package:hive_ce_flutter/hive_ce_flutter.dart';
 import 'player_screen.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
+import 'dart:math';
+
+import '../audio_player_service.dart';
 
 class PlaylistDetailScreen extends StatefulWidget {
   final dynamic playlistKey;
@@ -21,6 +24,32 @@ class PlaylistDetailScreen extends StatefulWidget {
 }
 
 class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
+  late Box _settingsBox;
+  bool _isSettingsLoaded = false;
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _initSettingsBox();
+  }
+
+  Future<void> _initSettingsBox() async {
+    try {
+      _settingsBox = Hive.isBoxOpen('player_settings') 
+          ? Hive.box('player_settings') 
+          : await Hive.openBox('player_settings');
+    } catch (_) {
+      // Fallback in case box opening fails
+    }
+    if (mounted) {
+      setState(() {
+        _isSettingsLoaded = true;
+      });
+    }
+  }
+
   void _showAddTrackDialog() {
     final urlController = TextEditingController();
     bool isFetching = false;
@@ -99,6 +128,7 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
                         'id': widget.playlist['id'],
                         'title': widget.playlist['title'],
                         'tracks': currentTracks,
+                        'youtubeUrl': widget.playlist['youtubeUrl'], 
                         'updatedAt': DateTime.now().toIso8601String(),
                       });
 
@@ -127,7 +157,30 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
       valueListenable: widget.playlistsBox.listenable(),
       builder: (context, Box box, _) {
         final currentPlaylist = box.get(widget.playlistKey) as Map? ?? widget.playlist;
-        final tracks = currentPlaylist['tracks'] as List? ?? [];
+        final allTracks = currentPlaylist['tracks'] as List? ?? [];
+
+        final filteredTracks = allTracks.where((t) {
+          if (_searchQuery.isEmpty) return true;
+          final track = t as Map?;
+          if (track == null) return false;
+          final title = (track['title'] as String? ?? '').toLowerCase();
+          final artist = (track['artist'] as String? ?? '').toLowerCase();
+          return title.contains(_searchQuery) || artist.contains(_searchQuery);
+        }).toList();
+
+        // Safely grab settings if open or loaded
+        Box? settingsBox;
+        if (_isSettingsLoaded && _settingsBox.isOpen) {
+          settingsBox = _settingsBox;
+        } else if (Hive.isBoxOpen('player_settings')) {
+          settingsBox = Hive.box('player_settings');
+        }
+
+        final String? savedVideoId = settingsBox?.get('last_video_id_${widget.playlistKey}') as String?;
+        final int savedPositionSeconds = (settingsBox?.get('last_position_${widget.playlistKey}', defaultValue: 0) as num?)?.toInt() ?? 0;
+        
+        final savedTrackIndex = savedVideoId != null ? allTracks.indexWhere((t) => (t as Map)['id'] == savedVideoId) : -1;
+        final bool hasResumePoint = savedTrackIndex != -1 && savedPositionSeconds > 5;
 
         return Scaffold(
           backgroundColor: const Color(0xFF000000),
@@ -140,84 +193,209 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
               icon: const Icon(Icons.arrow_back_ios_new, size: 20),
               onPressed: () => Navigator.pop(context),
             ),
+            actions: [
+              IconButton(
+                icon: const Icon(Icons.add, color: Colors.cyanAccent),
+                tooltip: 'Add Song',
+                onPressed: _showAddTrackDialog,
+              ),
+            ],
           ),
-          body: tracks.isEmpty
-              ? const Center(
-                  child: Text(
-                    'No songs in this playlist yet.\nTap + to add one!',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.grey, fontSize: 16),
+          body: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+                child: TextField(
+                  controller: _searchController,
+                  onChanged: (val) => setState(() => _searchQuery = val.trim().toLowerCase()),
+                  style: const TextStyle(color: Colors.white),
+                  decoration: InputDecoration(
+                    hintText: 'Search songs in playlist...',
+                    hintStyle: TextStyle(color: Colors.grey.shade600),
+                    prefixIcon: Icon(Icons.search, color: Colors.grey.shade600),
+                    filled: true,
+                    fillColor: const Color(0xFF1C1C1E),
+                    contentPadding: const EdgeInsets.symmetric(vertical: 0),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      borderSide: BorderSide.none,
+                    ),
                   ),
-                )
-              : ListView.builder(
-                  itemCount: tracks.length,
-                  itemBuilder: (context, index) {
-                    final track = tracks[index];
-                    return Dismissible(
-                      key: Key(track['id'] ?? index.toString()),
-                      direction: DismissDirection.endToStart,
-                      onDismissed: (_) {
-                        tracks.removeAt(index);
-                        widget.playlistsBox.put(widget.playlistKey, {
-                          'id': currentPlaylist['id'],
-                          'title': currentPlaylist['title'],
-                          'tracks': tracks,
-                          'updatedAt': DateTime.now().toIso8601String(),
-                        });
-                      },
-                      background: Container(
-                        alignment: Alignment.centerRight,
-                        padding: const EdgeInsets.only(right: 20),
-                        color: Colors.redAccent,
-                        child: const Icon(Icons.delete, color: Colors.white),
-                      ),
-                      child: ListTile(
-                        leading: ClipRRect(
-                          borderRadius: BorderRadius.circular(6),
-                          child: Image.network(
-                            track['thumbnailUrl'] ?? '',
-                            width: 50,
-                            height: 50,
-                            fit: BoxFit.cover,
-                            errorBuilder: (context, error, stackTrace) =>
-                                Container(width: 50, height: 50, color: Colors.grey.shade800),
+                ),
+              ),
+              if (allTracks.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 4.0),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.white12,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                           ),
-                        ),
-                        title: Text(
-                          track['title'] ?? 'Unknown Track',
-                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-                        ),
-                        subtitle: Text(
-                          track['artist'] ?? '',
-                          style: TextStyle(color: Colors.grey.shade400),
-                        ),
-                        onTap: () async {
-                          final videoId = track['id'];
-                          if (videoId != null && videoId.isNotEmpty) {
+                          icon: const Icon(Icons.shuffle, color: Colors.cyanAccent),
+                          label: const Text('Shuffle Playlist', style: TextStyle(fontWeight: FontWeight.bold)),
+                          onPressed: () {
+                            final shuffledTracks = List.from(allTracks)..shuffle(Random());
+                            final firstTrack = shuffledTracks.first;
+                            AudioPlayerService().prefetchVideo(firstTrack['id']);
+
                             Navigator.push(
                               context,
                               MaterialPageRoute(
                                 builder: (context) => PlayerScreen(
-                                  initialSongTitle: track['title'] ?? 'Unknown Track',
-                                  initialArtistName: track['artist'] ?? 'Unknown Artist',
-                                  initialThumbnailUrl: track['thumbnailUrl'] ?? '',
-                                  initialVideoId: videoId,
-                                  playlistTracks: tracks,
+                                  initialSongTitle: firstTrack['title'] ?? 'Unknown Track',
+                                  initialArtistName: firstTrack['artist'] ?? 'Unknown Artist',
+                                  initialThumbnailUrl: firstTrack['thumbnailUrl'] ?? '',
+                                  initialVideoId: firstTrack['id'],
+                                  playlistTracks: shuffledTracks,
+                                  playlistKey: widget.playlistKey,
                                 ),
                               ),
                             );
-                          }
-                        },
+                          },
+                        ),
                       ),
-                    );
-                  },
+                      if (hasResumePoint) ...[
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.cyanAccent,
+                              foregroundColor: Colors.black,
+                              elevation: 0,
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                            ),
+                            icon: const Icon(Icons.play_arrow),
+                            label: const Text('Resume', style: TextStyle(fontWeight: FontWeight.bold)),
+                            onPressed: () {
+                              final track = allTracks[savedTrackIndex];
+                              AudioPlayerService().prefetchVideo(track['id']);
+
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (context) => PlayerScreen(
+                                    initialSongTitle: track['title'] ?? 'Unknown Track',
+                                    initialArtistName: track['artist'] ?? 'Unknown Artist',
+                                    initialThumbnailUrl: track['thumbnailUrl'] ?? '',
+                                    initialVideoId: track['id'],
+                                    playlistTracks: allTracks,
+                                    playlistKey: widget.playlistKey,
+                                    initialSeekSeconds: savedPositionSeconds,
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
-          floatingActionButton: FloatingActionButton(
-            backgroundColor: Colors.cyanAccent,
-            foregroundColor: Colors.black,
-            elevation: 0,
-            onPressed: _showAddTrackDialog,
-            child: const Icon(Icons.add, size: 28),
+              Expanded(
+                child: allTracks.isEmpty
+                    ? const Center(
+                        child: Text(
+                          'No songs in this playlist yet.\nTap + to add one!',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: Colors.grey, fontSize: 16),
+                        ),
+                      )
+                    : filteredTracks.isEmpty
+                        ? const Center(
+                            child: Text(
+                              'No matching songs found',
+                              style: TextStyle(color: Colors.grey, fontSize: 16),
+                            ),
+                          )
+                        : ListView.builder(
+                            itemCount: filteredTracks.length,
+                            itemBuilder: (context, index) {
+                              final track = filteredTracks[index] as Map?;
+                              if (track == null) return const SizedBox.shrink();
+                              
+                              final trackId = track['id'] ?? '';
+                              final title = track['title'] ?? 'Unknown Track';
+                              final artist = track['artist'] ?? 'Unknown Artist';
+                              final thumbUrl = track['thumbnailUrl'] ?? '';
+
+                              final originalIndex = allTracks.indexWhere((t) => (t as Map)['id'] == trackId);
+
+                              return Dismissible(
+                                key: Key(trackId + index.toString()),
+                                direction: DismissDirection.endToStart,
+                                onDismissed: (_) {
+                                  final updatedTracks = List.from(allTracks)..removeAt(originalIndex);
+                                  widget.playlistsBox.put(widget.playlistKey, {
+                                    'id': currentPlaylist['id'],
+                                    'title': currentPlaylist['title'],
+                                    'tracks': updatedTracks,
+                                    'youtubeUrl': currentPlaylist['youtubeUrl'],
+                                    'updatedAt': DateTime.now().toIso8601String(),
+                                  });
+                                },
+                                background: Container(
+                                  alignment: Alignment.centerRight,
+                                  padding: const EdgeInsets.only(right: 20),
+                                  color: Colors.redAccent,
+                                  child: const Icon(Icons.delete, color: Colors.white),
+                                ),
+                                child: ListTile(
+                                  leading: ClipRRect(
+                                    borderRadius: BorderRadius.circular(6),
+                                    child: Image.network(
+                                      thumbUrl,
+                                      width: 48,
+                                      height: 48,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) => Container(
+                                        width: 48,
+                                        height: 48,
+                                        color: Colors.grey.shade900,
+                                        child: const Icon(Icons.music_note, color: Colors.white54),
+                                      ),
+                                    ),
+                                  ),
+                                  title: Text(
+                                    title,
+                                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w500),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  subtitle: Text(
+                                    artist,
+                                    style: const TextStyle(color: Colors.grey, fontSize: 13),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  onTap: () {
+                                    AudioPlayerService().prefetchVideo(trackId);
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (context) => PlayerScreen(
+                                          initialSongTitle: title,
+                                          initialArtistName: artist,
+                                          initialThumbnailUrl: thumbUrl,
+                                          initialVideoId: trackId,
+                                          playlistTracks: allTracks,
+                                          playlistKey: widget.playlistKey,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              );
+                            },
+                          ),
+              ),
+            ],
           ),
         );
       },

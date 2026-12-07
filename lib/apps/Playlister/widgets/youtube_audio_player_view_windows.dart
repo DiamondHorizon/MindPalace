@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
-import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yt;
 import 'youtube_player_controller.dart';
+import '../audio_player_service.dart';
 
 class YoutubeAudioPlayerViewWindows extends StatefulWidget {
   final String videoId;
@@ -22,13 +22,8 @@ class _YoutubeAudioPlayerViewWindowsState
     extends State<YoutubeAudioPlayerViewWindows>
     implements YoutubePlayerController {
 
-  static final yt.YoutubeExplode _ytExplode = yt.YoutubeExplode();
-  static final Map<String, String> _urlCache = {};
-
   late final Player _player;
-  
-  bool _isLoading = true;
-  String? _errorMessage;
+  bool _isLooping = false;
 
   void Function()? _onTrackEndedCallback;
   void Function(Duration position, Duration duration)? _onPositionChangedCallback;
@@ -40,18 +35,27 @@ class _YoutubeAudioPlayerViewWindowsState
 
     _player = Player();
 
-    // STEP 4A: Configure libmpv to start immediately without deep file probing
     if (_player.platform is NativePlayer) {
       final native = _player.platform as NativePlayer;
       native.setProperty('vid', 'no');
-      native.setProperty('demuxer-lavf-probesize', '32768'); // Probe only 32KB instead of 5MB
-      native.setProperty('demuxer-lavf-analyzeduration', '0.5'); // Analyze max 0.5s
-      native.setProperty('cache-secs', '5'); // Start playing as soon as 5s are buffered
+      native.setProperty('demuxer-lavf-probesize', '32768');
+      native.setProperty('demuxer-lavf-analyzeduration', '0.5');
+      native.setProperty('cache', 'yes');
+      native.setProperty('cache-secs', '300');
     }
 
     _player.stream.completed.listen((isCompleted) {
       if (isCompleted) {
-        _onTrackEndedCallback?.call();
+        final position = _player.state.position;
+        final duration = _player.state.duration;
+        if (duration > Duration.zero && position >= duration - const Duration(seconds: 2)) {
+          if (_isLooping) {
+            _player.seek(Duration.zero);
+            _player.play();
+          } else {
+            _onTrackEndedCallback?.call();
+          }
+        }
       }
     });
 
@@ -60,14 +64,13 @@ class _YoutubeAudioPlayerViewWindowsState
       _onPositionChangedCallback?.call(position, duration);
     });
 
+    _player.stream.duration.listen((duration) {
+      final position = _player.state.position;
+      _onPositionChangedCallback?.call(position, duration);
+    });
+
     _player.stream.error.listen((error) {
       print("MEDIA_KIT_ERROR_STREAM: $error");
-      if (mounted) {
-        setState(() {
-          _errorMessage = 'Playback error: $error';
-          _isLoading = false;
-        });
-      }
     });
 
     _initializeAndPlayStream(widget.videoId);
@@ -91,64 +94,22 @@ class _YoutubeAudioPlayerViewWindowsState
     }
   }
 
-  // Helper to pick the smallest muxed stream (360p) which keeps full AAC audio quality at a fraction of the bandwidth
-  static yt.StreamInfo _pickFastestMuxedStream(yt.StreamManifest manifest) {
-    final sorted = manifest.muxed.sortByBitrate(); // Ascending: lowest bitrate first
-    return sorted.isNotEmpty ? sorted.first : manifest.muxed.withHighestBitrate();
-  }
-
-  static Future<void> prefetchVideo(String videoId) async {
-    if (videoId.isEmpty || _urlCache.containsKey(videoId)) return;
-    try {
-      var manifest = await _ytExplode.videos.streamsClient.getManifest(videoId);
-      var streamInfo = _pickFastestMuxedStream(manifest);
-      _urlCache[videoId] = streamInfo.url.toString();
-    } catch (e) {
-      print("BACKGROUND_PREFETCH_ERROR: $e");
-    }
-  }
-
   Future<void> _initializeAndPlayStream(String videoId) async {
     if (videoId.isEmpty) return;
 
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
-
     try {
-      final stopwatch = Stopwatch()..start();
-      String streamUrl;
-
-      if (_urlCache.containsKey(videoId)) {
-        streamUrl = _urlCache[videoId]!;
-        print("TIMER: Cache hit in ${stopwatch.elapsedMilliseconds}ms");
-      } else {
-        var manifest = await _ytExplode.videos.streamsClient.getManifest(videoId);
-        print("TIMER: Manifest fetched in ${stopwatch.elapsedMilliseconds}ms");
-        var streamInfo = _pickFastestMuxedStream(manifest);
-        streamUrl = streamInfo.url.toString();
-        _urlCache[videoId] = streamUrl;
+      final String? streamUrl = await AudioPlayerService().getStreamUrl(videoId);
+      
+      if (streamUrl == null || streamUrl.isEmpty) {
+        print("YOUTUBE_DIAGNOSTIC_ERROR: Could not retrieve a valid stream URL for $videoId");
+        return;
       }
 
-      await _player.open(Media(streamUrl));
-      print("TIMER: media_kit opened in ${stopwatch.elapsedMilliseconds}ms");
+      await _player.open(Media(streamUrl), play: true);
       await _player.play();
-
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
-      }
     } catch (e, stackTrace) {
-      print("YOUTUBE_EXPLODE_ERROR: Failed to load stream: $e");
+      print("YOUTUBE_DIAGNOSTIC_ERROR: Failed to load stream: $e");
       print(stackTrace);
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-          _errorMessage = 'Failed to load audio stream.';
-        });
-      }
     }
   }
 
@@ -159,10 +120,38 @@ class _YoutubeAudioPlayerViewWindowsState
   Future<void> pause() async => await _player.pause();
 
   @override
-  Future<void> seekTo(int seconds) async => await _player.seek(Duration(seconds: seconds));
+  Future<void> seekTo(int seconds) async {
+    try {
+      await _player.seek(Duration(seconds: seconds));
+    } catch (e) {
+      print("SEEK_ERROR: Failed to seek to position: $e");
+    }
+  }
 
   @override
   Future<void> loadVideo(String videoId) async => await _initializeAndPlayStream(videoId);
+
+  @override
+  Future<void> setVolume(double volume) async {
+    await _player.setVolume(volume);
+  }
+
+  @override
+  Future<void> setPlaybackRate(double rate) async {
+    await _player.setRate(rate);
+  }
+
+  @override
+  Future<void> setLooping(bool isLooping) async {
+    try {
+      setState(() {
+        _isLooping = isLooping;
+      });
+      await _player.setPlaylistMode(isLooping ? PlaylistMode.single : PlaylistMode.none);
+    } catch (e) {
+      print("SET_LOOPING_ERROR: $e");
+    }
+  }
 
   @override
   dispose() {
@@ -175,31 +164,6 @@ class _YoutubeAudioPlayerViewWindowsState
 
   @override
   Widget build(BuildContext context) {
-    return AspectRatio(
-      aspectRatio: 16 / 9,
-      child: Container(
-        color: Colors.black,
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            if (_isLoading)
-              const CircularProgressIndicator(color: Colors.cyanAccent)
-            else if (_errorMessage != null)
-              Padding(
-                padding: const EdgeInsets.all(8.0),
-                child: Text(
-                  _errorMessage!,
-                  style: const TextStyle(color: Colors.redAccent, fontSize: 12),
-                  textAlign: TextAlign.center,
-                ),
-              )
-            else
-              const Center(
-                child: Icon(Icons.music_note, color: Colors.white54, size: 64),
-              ),
-          ],
-        ),
-      ),
-    );
+    return const SizedBox.shrink();
   }
 }

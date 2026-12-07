@@ -18,6 +18,35 @@ class _PlaylistsScreenState extends State<PlaylistsScreen> {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   bool _isAlphabeticalSort = false;
+  Box? _settingsBox;
+  
+  // Track which playlist is currently syncing to show a loading spinner on its icon
+  dynamic _syncingKey;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSortPreference();
+  }
+
+  Future<void> _loadSortPreference() async {
+    try {
+      _settingsBox = await Hive.openBox('player_settings');
+      setState(() {
+        _isAlphabeticalSort = _settingsBox?.get('playlists_alphabetical_sort', defaultValue: false) as bool;
+      });
+    } catch (e) {
+      print("SETTINGS_LOAD_ERROR: $e");
+    }
+  }
+
+  Future<void> _toggleSortOrder() async {
+    final newState = !_isAlphabeticalSort;
+    setState(() {
+      _isAlphabeticalSort = newState;
+    });
+    await _settingsBox?.put('playlists_alphabetical_sort', newState);
+  }
 
   void _showCreatePlaylistDialog({Map? existingPlaylist, dynamic key}) {
     final titleController = TextEditingController(text: existingPlaylist?['title'] ?? '');
@@ -70,6 +99,7 @@ class _PlaylistsScreenState extends State<PlaylistsScreen> {
                     'id': existingPlaylist?['id'] ?? DateTime.now().millisecondsSinceEpoch.toString(),
                     'title': titleController.text.trim(),
                     'tracks': existingPlaylist?['tracks'] ?? [],
+                    'youtubeUrl': existingPlaylist?['youtubeUrl'], 
                     'updatedAt': DateTime.now().toIso8601String(),
                   };
 
@@ -89,6 +119,40 @@ class _PlaylistsScreenState extends State<PlaylistsScreen> {
         );
       },
     );
+  }
+
+  Future<void> _resyncYouTubePlaylist(dynamic key, Map playlist) async {
+    final String? youtubeUrl = playlist['youtubeUrl'] as String?;
+    if (youtubeUrl == null || youtubeUrl.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('This playlist was not imported from YouTube.')),
+      );
+      return;
+    }
+
+    setState(() {
+      _syncingKey = key;
+    });
+
+    try {
+      await fetchAndUpdateYouTubePlaylist(youtubeUrl, key, _playlistsBox);
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Successfully resynced "${playlist['title']}"!')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to resync playlist: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _syncingKey = null;
+        });
+      }
+    }
   }
 
   @override
@@ -113,11 +177,7 @@ class _PlaylistsScreenState extends State<PlaylistsScreen> {
               color: Colors.cyanAccent,
             ),
             tooltip: 'Toggle Sort Order',
-            onPressed: () {
-              setState(() {
-                _isAlphabeticalSort = !_isAlphabeticalSort;
-              });
-            },
+            onPressed: _toggleSortOrder,
           ),
           IconButton(
             icon: const Icon(Icons.download, color: Colors.cyanAccent),
@@ -191,6 +251,9 @@ class _PlaylistsScreenState extends State<PlaylistsScreen> {
                     final key = keys[index];
                     final playlist = box.get(key) as Map;
                     final tracks = playlist['tracks'] as List? ?? [];
+                    final String? youtubeUrl = playlist['youtubeUrl'] as String?;
+                    final bool isYouTubeImport = youtubeUrl != null && youtubeUrl.isNotEmpty;
+                    final bool isThisSyncing = _syncingKey == key;
 
                     return Dismissible(
                       key: Key(key.toString()),
@@ -212,7 +275,26 @@ class _PlaylistsScreenState extends State<PlaylistsScreen> {
                           '${tracks.length} tracks',
                           style: TextStyle(color: Colors.grey.shade400, fontSize: 14),
                         ),
-                        trailing: const Icon(Icons.arrow_forward_ios, size: 16, color: Colors.grey),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (isYouTubeImport) ...[
+                              isThisSyncing
+                                  ? const SizedBox(
+                                      width: 24,
+                                      height: 24,
+                                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.cyanAccent),
+                                    )
+                                  : IconButton(
+                                      icon: const Icon(Icons.sync, color: Colors.cyanAccent, size: 20),
+                                      tooltip: 'Resync with YouTube',
+                                      onPressed: () => _resyncYouTubePlaylist(key, playlist),
+                                    ),
+                              const SizedBox(width: 8),
+                            ],
+                            const Icon(Icons.arrow_forward_ios, size: 16, color: Colors.grey),
+                          ],
+                        ),
                         onTap: () {
                           Navigator.push(
                             context,

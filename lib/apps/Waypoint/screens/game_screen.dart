@@ -26,15 +26,40 @@ class _GameScreenState extends State<GameScreen> {
   late final WatchConnectivity _watch;
 
   @override
+  @override
   void initState() {
     super.initState();
-    loadGame();
+    loadGame().then((_) {
+      syncPlayersToWatch(); // <--- Sync immediately after loading initial players
+    });
 
-    // Only initialize watch connectivity on mobile platforms (iOS/Android)
     if (!kIsWeb && (Platform.isIOS || Platform.isAndroid)) {
       _watch = WatchConnectivity();
       initWatchListener();
     }
+  }
+
+  Future<void> loadGame() async {
+    final prefs = await SharedPreferences.getInstance();
+
+    final playersJson = prefs.getString("players");
+    if (playersJson == null) return;
+
+    final decoded = jsonDecode(playersJson);
+
+    final loadedPlayers = (decoded as List)
+        .map((json) => Player.fromJson(json))
+        .toList();
+
+    final winner = prefs.getInt("farthestPlateWinner") ?? -1;
+
+    setState(() {
+      widget.players.clear();
+      widget.players.addAll(loadedPlayers);
+      farthestPlateWinner = winner;
+    });
+
+    syncPlayersToWatch(); // <--- Sync whenever saved game state loads
   }
 
   Future<void> syncPlayersToWatch() async {
@@ -73,27 +98,6 @@ class _GameScreenState extends State<GameScreen> {
     });
   }
 
-  Future<void> loadGame() async {
-    final prefs = await SharedPreferences.getInstance();
-
-    final playersJson = prefs.getString("players");
-    if (playersJson == null) return;
-
-    final decoded = jsonDecode(playersJson);
-
-    final loadedPlayers = (decoded as List)
-        .map((json) => Player.fromJson(json))
-        .toList();
-
-    final winner = prefs.getInt("farthestPlateWinner") ?? -1;
-
-    setState(() {
-      widget.players.clear();
-      widget.players.addAll(loadedPlayers);
-      farthestPlateWinner = winner;
-    });
-  }
-
   Future<void> saveGame() async {
     final prefs = await SharedPreferences.getInstance();
 
@@ -103,6 +107,7 @@ class _GameScreenState extends State<GameScreen> {
 
     await prefs.setString("players", playersJson);
     await prefs.setInt("farthestPlateWinner", farthestPlateWinner);
+    syncPlayersToWatch();
   }
 
   Widget _buildCounterCard({

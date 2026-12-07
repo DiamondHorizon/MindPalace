@@ -23,9 +23,11 @@ class _YoutubeAudioPlayerViewIOSState
 
   late final WebViewController _controller;
   
-  // Callbacks for controller binding
   void Function()? _onTrackEndedCallback;
   void Function(Duration position, Duration duration)? _onPositionChangedCallback;
+
+  // Track loop state locally to handle looping via JS logic if needed
+  bool _isLooping = false;
 
   @override
   void initState() {
@@ -38,12 +40,15 @@ class _YoutubeAudioPlayerViewIOSState
       ..addJavaScriptChannel(
         'FlutterChannel',
         onMessageReceived: (JavaScriptMessage message) {
-          // Handle incoming messages from the YouTube JS API
           if (message.message == 'TRACK_ENDED') {
             print("IOS_WEBVIEW: Track finished playing.");
-            _onTrackEndedCallback?.call();
+            if (_isLooping) {
+              // If looping is enabled, replay current video
+              play();
+            } else {
+              _onTrackEndedCallback?.call();
+            }
           } else if (message.message.startsWith('POS:')) {
-            // Format: "POS:currentSeconds:totalSeconds"
             final parts = message.message.split(':');
             if (parts.length == 3) {
               final currentSec = double.tryParse(parts[1]) ?? 0.0;
@@ -101,12 +106,10 @@ function onYouTubeIframeAPIReady() {
 }
 
 function onPlayerStateChange(event) {
-  // YT.PlayerState.ENDED == 0
   if (event.data === 0) {
     clearInterval(progressInterval);
     FlutterChannel.postMessage('TRACK_ENDED');
   }
-  // YT.PlayerState.PLAYING == 1
   else if (event.data === 1) {
     if (progressInterval) clearInterval(progressInterval);
     progressInterval = setInterval(function() {
@@ -145,6 +148,23 @@ function onPlayerStateChange(event) {
   @override
   Future<void> loadVideo(String videoId) async {
     await _controller.runJavaScript("if(player && player.loadVideoById) player.loadVideoById('$videoId');");
+  }
+
+  @override
+  Future<void> setVolume(double volume) async {
+    // YouTube iframe API expects volume from 0 to 100
+    final vol = volume.clamp(0.0, 100.0);
+    await _controller.runJavaScript('if(player && player.setVolume) player.setVolume($vol);');
+  }
+
+  @override
+  Future<void> setPlaybackRate(double rate) async {
+    await _controller.runJavaScript('if(player && player.setPlaybackRate) player.setPlaybackRate($rate);');
+  }
+
+  @override
+  Future<void> setLooping(bool isLooping) async {
+    _isLooping = isLooping;
   }
 
   @override
