@@ -2,8 +2,8 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:hive_ce/hive.dart';
-import '../widgets/youtube_audio_player_view.dart';
 import '../widgets/youtube_player_proxy_controller.dart';
+import '../global_audio_player_manager.dart';
 import '../audio_player_service.dart';
 
 class PlayerScreen extends StatefulWidget {
@@ -30,8 +30,8 @@ class PlayerScreen extends StatefulWidget {
   State<PlayerScreen> createState() => _PlayerScreenState();
 }
 
-class _PlayerScreenState extends State<PlayerScreen> {
-  final YoutubePlayerProxyController _playerController = YoutubePlayerProxyController();
+class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver {
+  YoutubePlayerProxyController get _playerController => GlobalAudioPlayerManager().controller;
   final AudioPlayerService _audioService = AudioPlayerService();
   
   bool _isPlaying = true;
@@ -39,6 +39,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _isLoading = true; 
   bool _isRateLimited = false; 
   Timer? _rateLimitResetTimer;
+  Timer? _stuckPlaybackTimer;
 
   double _volume = 100.0;
   double _playbackRate = 1.0;
@@ -56,7 +57,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     activeVideoId = widget.initialVideoId;
+    GlobalAudioPlayerManager().currentVideoId = activeVideoId;
 
     if (widget.playlistTracks.isNotEmpty) {
       currentIndex = widget.playlistTracks.indexWhere((t) => (t as Map)['id'] == widget.initialVideoId);
@@ -83,7 +86,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
     });
 
     _loadSavedPreferences().then((_) {
+      if (!mounted) return;
       _refillPrefetchWindow();
+      // Ensure initial track and seek position play immediately upon opening
+      if (widget.initialSeekSeconds != null && widget.initialSeekSeconds! > 0) {
+        _playTrackAt(currentIndex, startSeconds: widget.initialSeekSeconds!);
+      }
     });
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -99,18 +107,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
             _position = position;
             if (_isLoading && position > const Duration(milliseconds: 100)) {
               _isLoading = false;
+              _stuckPlaybackTimer?.cancel();
             }
             if (duration > Duration.zero) {
               _duration = duration;
             }
           });
 
-          if (!_hasInitialSeekApplied && widget.initialSeekSeconds != null && widget.initialSeekSeconds! > 0 && duration > Duration.zero) {
-            _hasInitialSeekApplied = true;
-            _playerController.seekTo(widget.initialSeekSeconds!);
-          }
-
-          if (widget.playlistKey != null && _settingsBox != null && _settingsBox!.isOpen) {
+          // Only save position if actively playing past zero
+          if (widget.playlistKey != null && _settingsBox != null && _settingsBox!.isOpen && position.inSeconds > 0) {
             _settingsBox?.put('last_video_id_${widget.playlistKey}', activeVideoId);
             _settingsBox?.put('last_position_${widget.playlistKey}', position.inSeconds);
           }
@@ -120,9 +125,21 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    if (state == AppLifecycleState.resumed) {
+      if (!_isPlaying) {
+        _playerController.play();
+      }
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _rateLimitSub?.cancel();
     _rateLimitResetTimer?.cancel();
+    _stuckPlaybackTimer?.cancel();
     super.dispose();
   }
 
@@ -146,15 +163,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
-  void _refillPrefetchWindow() async {
+ void _refillPrefetchWindow() async {
     const int prefetchWindowSize = 5;
-    
-    if (!_audioService.isCached(activeVideoId)) {
-      await _audioService.prefetchVideo(activeVideoId);
-    }
 
     for (int i = 1; i <= prefetchWindowSize; i++) {
-      int targetIndex = currentIndex + i;
+      final int targetIndex = currentIndex + i;
       if (widget.playlistTracks.isNotEmpty && targetIndex < widget.playlistTracks.length) {
         final track = widget.playlistTracks[targetIndex] as Map?;
         final String? videoId = track?['id'] as String?;
@@ -168,29 +181,59 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
-  void _playTrackAt(int index) async {
+  void _playTrackAt(int index, {int startSeconds = 0}) async {
     if (widget.playlistTracks.isEmpty) return;
     if (index < 0 || index >= widget.playlistTracks.length) return;
     
     final int currentGen = ++_loadGeneration;
+    _stuckPlaybackTimer?.cancel();
+
+    final track = widget.playlistTracks[index] as Map?;
+    final String videoId = track?['id'] as String? ?? '';
+    final String title = track?['title'] as String? ?? 'Unknown Title';
+    final String artist = track?['artist'] as String? ?? widget.initialArtistName;
+    final String thumbUrl = track?['thumbnailUrl'] as String? ?? widget.initialThumbnailUrl;
 
     setState(() {
       currentIndex = index;
-      final track = widget.playlistTracks[currentIndex] as Map?;
-      activeVideoId = track?['id'] as String? ?? '';
+      activeVideoId = videoId;
+      
+      GlobalAudioPlayerManager().currentVideoId = activeVideoId;
+      GlobalAudioPlayerManager().currentSongTitle = title;
+      GlobalAudioPlayerManager().currentArtistName = artist;
+      GlobalAudioPlayerManager().currentThumbnailUrl = thumbUrl;
+      GlobalAudioPlayerManager().currentPlaylistTracks = widget.playlistTracks;
+      GlobalAudioPlayerManager().currentPlaylistKey = widget.playlistKey;
+
       _isPlaying = true;
       _isLoading = true; 
-      _position = Duration.zero;
+      _position = Duration(seconds: startSeconds);
       _duration = const Duration(minutes: 3); 
-      _hasInitialSeekApplied = true; 
+      _hasInitialSeekApplied = true; // Mark as applied immediately
     });
     
     _refillPrefetchWindow();
+
+    _stuckPlaybackTimer = Timer(const Duration(seconds: 8), () {
+      if (mounted && _isLoading) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Stream unavailable or stuck. Skipping track...'), duration: Duration(seconds: 2)),
+        );
+        if (currentIndex < widget.playlistTracks.length - 1) {
+          _playTrackAt(currentIndex + 1);
+        }
+      }
+    });
 
     if (activeVideoId.isNotEmpty) {
       if (_loadGeneration != currentGen) return;
 
       await _playerController.loadVideo(activeVideoId);
+      
+      // If a resume time was specified, seek BEFORE starting playback
+      if (startSeconds > 0) {
+        await _playerController.seekTo(startSeconds);
+      }
       
       if (_loadGeneration != currentGen) return;
 
@@ -200,7 +243,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
       if (widget.playlistKey != null && _settingsBox != null && _settingsBox!.isOpen) {
         _settingsBox?.put('last_video_id_${widget.playlistKey}', activeVideoId);
-        _settingsBox?.put('last_position_${widget.playlistKey}', 0);
       }
     }
   }
@@ -237,6 +279,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   void _showQueueBottomSheet() {
+    final ScrollController scrollController = ScrollController();
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (scrollController.hasClients && currentIndex > 0) {
+        final targetOffset = (currentIndex * 60.0).clamp(0.0, scrollController.position.maxScrollExtent);
+        scrollController.jumpTo(targetOffset);
+      }
+    });
+
     showModalBottomSheet(
       context: context,
       backgroundColor: const Color(0xFF1E1E1E),
@@ -244,87 +295,112 @@ class _PlayerScreenState extends State<PlayerScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (context) {
-        return Container(
-          padding: const EdgeInsets.symmetric(vertical: 20),
-          height: MediaQuery.of(context).size.height * 0.6,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'Playback Queue',
-                      style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
-                    ),
-                    Text(
-                      '${widget.playlistTracks.length} tracks',
-                      style: TextStyle(color: Colors.grey.shade400, fontSize: 14),
-                    ),
-                  ],
-                ),
-              ),
-              const Divider(color: Colors.white24),
-              Expanded(
-                child: widget.playlistTracks.isEmpty
-                    ? const Center(child: Text('Queue is empty', style: TextStyle(color: Colors.grey)))
-                    : ListView.builder(
-                        itemCount: widget.playlistTracks.length,
-                        itemBuilder: (context, index) {
-                          final track = widget.playlistTracks[index] as Map?;
-                          if (track == null) return const SizedBox.shrink();
+        return StatefulBuilder(
+          builder: (context, setModalState) {
+            Future.delayed(const Duration(seconds: 1), () {
+              if (context.mounted) setModalState(() {});
+            });
 
-                          final isCurrent = index == currentIndex;
-                          final title = track['title'] as String? ?? 'Unknown Title';
-                          final artist = track['artist'] as String? ?? 'Unknown Artist';
-                          final thumbUrl = track['thumbnailUrl'] as String? ?? '';
+            return Container(
+              padding: const EdgeInsets.symmetric(vertical: 20),
+              height: MediaQuery.of(context).size.height * 0.6,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Text(
+                          'Playback Queue',
+                          style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+                        ),
+                        Text(
+                          '${widget.playlistTracks.length} tracks',
+                          style: TextStyle(color: Colors.grey.shade400, fontSize: 14),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Divider(color: Colors.white24),
+                  Expanded(
+                    child: widget.playlistTracks.isEmpty
+                        ? const Center(child: Text('Queue is empty', style: TextStyle(color: Colors.grey)))
+                        : ListView.builder(
+                            controller: scrollController,
+                            itemCount: widget.playlistTracks.length,
+                            itemBuilder: (context, index) {
+                              final track = widget.playlistTracks[index] as Map?;
+                              if (track == null) return const SizedBox.shrink();
 
-                          return ListTile(
-                            leading: ClipRRect(
-                              borderRadius: BorderRadius.circular(6),
-                              child: Image.network(
-                                thumbUrl,
-                                width: 44,
-                                height: 44,
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) => Container(
-                                  width: 44,
-                                  height: 44,
-                                  color: Colors.grey.shade900,
-                                  child: const Icon(Icons.music_note, color: Colors.white54, size: 20),
+                              final isCurrent = index == currentIndex;
+                              final videoId = track['id'] as String? ?? '';
+                              final isCached = videoId.isNotEmpty && _audioService.isCached(videoId);
+                              final title = track['title'] as String? ?? 'Unknown Title';
+                              final artist = track['artist'] as String? ?? 'Unknown Artist';
+                              final thumbUrl = track['thumbnailUrl'] as String? ?? '';
+
+                              return ListTile(
+                                leading: ClipRRect(
+                                  borderRadius: BorderRadius.circular(6),
+                                  child: Image.network(
+                                    thumbUrl,
+                                    width: 44,
+                                    height: 44,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) => Container(
+                                      width: 44,
+                                      height: 44,
+                                      color: Colors.grey.shade900,
+                                      child: const Icon(Icons.music_note, color: Colors.white54, size: 20),
+                                    ),
+                                  ),
                                 ),
-                              ),
-                            ),
-                            title: Text(
-                              title,
-                              style: TextStyle(
-                                color: isCurrent ? Colors.cyanAccent : Colors.white,
-                                fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            subtitle: Text(
-                              artist,
-                              style: const TextStyle(color: Colors.grey, fontSize: 13),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            trailing: isCurrent
-                                ? const Icon(Icons.equalizer, color: Colors.cyanAccent)
-                                : null,
-                            onTap: () {
-                              Navigator.pop(context);
-                              _playTrackAt(index);
+                                title: Text(
+                                  title,
+                                  style: TextStyle(
+                                    color: isCurrent ? Colors.cyanAccent : Colors.white,
+                                    fontWeight: isCurrent ? FontWeight.bold : FontWeight.normal,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                subtitle: Text(
+                                  artist,
+                                  style: const TextStyle(color: Colors.grey, fontSize: 13),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Tooltip(
+                                      message: isCached ? 'Stream URL cached' : 'Not cached yet',
+                                      child: Icon(
+                                        isCached ? Icons.offline_bolt : Icons.cloud_queue,
+                                        color: isCached ? Colors.greenAccent : Colors.white24,
+                                        size: 18,
+                                      ),
+                                    ),
+                                    if (isCurrent) ...[
+                                      const SizedBox(width: 8),
+                                      const Icon(Icons.equalizer, color: Colors.cyanAccent),
+                                    ],
+                                  ],
+                                ),
+                                onTap: () {
+                                  Navigator.pop(context);
+                                  _playTrackAt(index);
+                                },
+                              );
                             },
-                          );
-                        },
-                      ),
+                          ),
+                  ),
+                ],
               ),
-            ],
-          ),
+            );
+          },
         );
       },
     );
@@ -445,7 +521,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 );
               },
             ),
-          // View Queue Button
           IconButton(
             icon: const Icon(Icons.queue_music, color: Colors.cyanAccent),
             tooltip: 'View Queue',
@@ -481,14 +556,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
       ),
       body: Column(
         children: [
-          SizedBox(
-            height: 0,
-            width: 0,
-            child: YoutubeAudioPlayerView(
-              videoId: activeVideoId,
-              controller: _playerController,
-            ),
-          ),
           const SizedBox(height: 20),
           SizedBox(
             height: 240,

@@ -1,8 +1,12 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:mindpalace/core/sync/sync_router.dart';
 import '../../MindPalace/screens/notes_screen.dart';
 import '../../Playlister/screens/playlists_screen.dart';
 import '../../Waypoint/screens/waypoint_screen.dart';
 import '../../Youtubey/screens/youtubey_screen.dart';
+import '../../Playlister/screens/player_screen.dart';
+import '../../Playlister/widgets/youtube_audio_player_view.dart';
+import '../../Playlister/global_audio_player_manager.dart';
 import 'package:intl/intl.dart';
 import 'dart:async';
 
@@ -106,14 +110,119 @@ class _HomeLauncherScreenState extends State<HomeLauncherScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFF0A0A0A),
       body: SafeArea(
-        child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 220),
-          child: _activeApp == null
-              ? _buildHomeScreenGrid()
-              : KeyedSubtree(
-                  key: ValueKey(_activeApp!.name),
-                  child: _activeApp!.screen,
+        child: Stack(
+          children: [
+            // 1. Persistent Root-Level Audio View (Never unmounts)
+            SizedBox(
+              height: 0,
+              width: 0,
+              child: YoutubeAudioPlayerView(
+                videoId: GlobalAudioPlayerManager().currentVideoId ?? '',
+                controller: GlobalAudioPlayerManager().controller,
+              ),
+            ),
+            
+            // 2. Main App Launcher & Active Screen Switcher + Mini Player Bar at bottom
+            Column(
+              children: [
+                Expanded(
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 220),
+                    child: _activeApp == null
+                        ? _buildHomeScreenGrid()
+                        : KeyedSubtree(
+                            key: ValueKey(_activeApp!.name),
+                            child: _activeApp!.screen,
+                          ),
+                  ),
                 ),
+                // Persistent Mini Player Bar (Shows if a track is active)
+                if (GlobalAudioPlayerManager().currentVideoId != null &&
+                    GlobalAudioPlayerManager().currentVideoId!.isNotEmpty)
+                  _buildMiniPlayerBar(),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMiniPlayerBar() {
+    return GestureDetector(
+      onTap: () {
+        // Re-open PlayerScreen with the current active track state
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => PlayerScreen(
+              initialSongTitle: GlobalAudioPlayerManager().currentSongTitle ?? 'Now Playing',
+              initialArtistName: GlobalAudioPlayerManager().currentArtistName ?? 'Unknown Artist',
+              initialThumbnailUrl: GlobalAudioPlayerManager().currentThumbnailUrl ?? '',
+              initialVideoId: GlobalAudioPlayerManager().currentVideoId!,
+              playlistTracks: GlobalAudioPlayerManager().currentPlaylistTracks,
+              playlistKey: GlobalAudioPlayerManager().currentPlaylistKey,
+            ),
+          ),
+        ).then((_) => setState(() {})); // Refresh launcher UI upon returning
+      },
+      child: Container(
+        height: 64,
+        margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        decoration: BoxDecoration(
+          color: const Color(0xFF1E1E1E),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: Colors.white12),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.4),
+              blurRadius: 8,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Image.network(
+                GlobalAudioPlayerManager().currentThumbnailUrl ?? '',
+                width: 44,
+                height: 44,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => Container(
+                  width: 44,
+                  height: 44,
+                  color: Colors.grey.shade900,
+                  child: const Icon(Icons.music_note, color: Colors.white54, size: 20),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    GlobalAudioPlayerManager().currentSongTitle ?? 'Unknown Title',
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    GlobalAudioPlayerManager().currentArtistName ?? 'Unknown Artist',
+                    style: const TextStyle(color: Colors.grey, fontSize: 12),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.keyboard_arrow_up, color: Colors.cyanAccent),
+          ],
         ),
       ),
     );
@@ -146,6 +255,16 @@ class _HomeLauncherScreenState extends State<HomeLauncherScreen> {
                     fontSize: 14,
                     fontWeight: FontWeight.w500,
                   ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.qr_code_scanner, color: Colors.cyanAccent),
+                  tooltip: 'Sync Data',
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (context) => const SyncRouter()),
+                    );
+                  },
                 ),
               ],
             ),

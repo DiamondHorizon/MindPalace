@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:hive_ce_flutter/hive_ce_flutter.dart';
-import 'package:mindpalace/core/sync/sync_router.dart';
 import '../../../core/database/db_service.dart';
 import '../../Hub/screens/app_hub_screen.dart';
 
@@ -63,18 +62,6 @@ class _NotesScreenState extends State<NotesScreen> {
         backgroundColor: const Color(0xFF000000),
         foregroundColor: Colors.white,
         elevation: 0,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.qr_code_scanner, color: Colors.cyanAccent),
-            tooltip: 'Sync Data',
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (context) => const SyncRouter()),
-              );
-            },
-          ),
-        ],
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

@@ -105,6 +105,8 @@ class _YoutubeAudioPlayerViewWindowsState
         return;
       }
 
+      if (!mounted) return;
+
       await _player.open(Media(streamUrl), play: true);
       await _player.play();
     } catch (e, stackTrace) {

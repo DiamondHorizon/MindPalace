@@ -72,7 +72,7 @@ jobs:
         run: |
           xcodebuild \
             -project ios/Runner.xcodeproj \
-            -scheme WaypointWatch \
+            -scheme Watch \
             -configuration Release \
             -sdk watchos \
             -destination 'generic/platform=watchOS' \
@@ -86,15 +86,15 @@ jobs:
           mkdir -p Payload
           cp -R build/ios/iphoneos/Runner.app Payload/
 
-          WATCH_APP_PATH=$(find build/derived_data -name "WaypointWatch.app" -type d | grep "Release-watchos" | head -n 1)
+          WATCH_APP_PATH=$(find build/derived_data -name "Watch.app" -type d | grep "Release-watchos" | head -n 1)
 
           if [ -n "$WATCH_APP_PATH" ] && [ -d "$WATCH_APP_PATH" ]; then
             mkdir -p Payload/Runner.app/Watch
             cp -R "$WATCH_APP_PATH" Payload/Runner.app/Watch/
             
             # Verify the watch app executable exists in the payload bundle
-            if [ -f "Payload/Runner.app/Watch/WaypointWatch.app/WaypointWatch" ]; then
-              echo "Successfully verified standalone WaypointWatch binary inside Payload/Runner.app/Watch/"
+            if [ -f "Payload/Runner.app/Watch/Watch.app/Watch" ]; then
+              echo "Successfully verified standalone Watch binary inside Payload/Runner.app/Watch/"
             else
               echo "Error: Watch app binary executable is missing!"
               exit 1

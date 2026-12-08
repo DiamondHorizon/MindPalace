@@ -1,5 +1,6 @@
 import 'package:audio_service/audio_service.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mindpalace/apps/Playlister/audio_player_service.dart';
 import 'package:mindpalace/apps/Playlister/music_audio_handler.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:media_kit/media_kit.dart';
@@ -11,6 +12,13 @@ late AudioHandler audioHandler;
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Initialize Hive cache immediately on boot
+  try {
+    await AudioPlayerService().initHive();
+  } catch (e) {
+    print("AUDIO_CACHE_INIT_ERROR: $e");
+  }
 
   // Safely initialize MediaKit
   try {

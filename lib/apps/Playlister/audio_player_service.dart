@@ -37,6 +37,19 @@ class AudioPlayerService {
         _cacheBox = await Hive.openBox('stream_url_cache');
       }
     }
+
+    // Load saved disk entries into RAM map so they are instantly ready on app boot
+    if (_cacheBox != null) {
+      for (final key in _cacheBox!.keys) {
+        final cachedData = _cacheBox!.get(key);
+        if (_isCacheValid(cachedData) && cachedData is Map) {
+          final url = cachedData['url'] as String?;
+          if (url != null) {
+            _urlCache[key.toString()] = url;
+          }
+        }
+      }
+    }
   }
 
   bool _isCacheValid(dynamic cachedData) {
@@ -49,50 +62,64 @@ class AudioPlayerService {
       
       final savedTime = DateTime.fromMillisecondsSinceEpoch(timestamp);
       final difference = DateTime.now().difference(savedTime);
-      return difference.inHours < 4;
+      return difference.inMinutes < 45; // Changed from 4 hours to 45 minutes for YouTube tokens
     }
     
     return false;
   }
 
   bool isCached(String videoId) {
-    if (_urlCache.containsKey(videoId)) return true;
-    if (_cacheBox != null && _cacheBox!.containsKey(videoId)) {
-      final cachedData = _cacheBox!.get(videoId);
-      return _isCacheValid(cachedData);
-    }
-    return false;
+    return _readValidCachedUrl(videoId) != null;
   }
 
   Future<String?> getStreamUrl(String videoId) async {
-    // Check local cache first...
-    if (isCached(videoId)) {
-      return _urlCache[videoId];
+    await initHive();
+
+    final cachedUrl = _readValidCachedUrl(videoId);
+    if (cachedUrl != null) {
+      return cachedUrl;
     }
 
-    // Prevent hammering YouTube if rate-limited
     int retries = 2;
     int delayMs = 1000;
 
     for (int attempt = 0; attempt < retries; attempt++) {
       try {
-        // FIXED: Changed _yt to _ytExplode
         final manifest = await _ytExplode.videos.streamsClient.getManifest(videoId);
         final streamInfo = _pickFastestAudioStream(manifest);
-        
+
         final url = streamInfo.url.toString();
         _urlCache[videoId] = url;
-        _saveToDiskCache(videoId, url); // Ensure you have your disk saving helper implemented as before
+        await _saveToDiskCache(videoId, url);
         return url;
       } catch (e) {
         if (e.toString().contains('RequestLimitExceededException') || e.toString().contains('429')) {
           _rateLimitController.add(null);
           print("AUDIO_SERVICE_RATE_LIMIT: Rate limited by YouTube. Backing off for ${delayMs}ms...");
           await Future.delayed(Duration(milliseconds: delayMs));
-          delayMs *= 2; // Exponential backoff
+          delayMs *= 2;
         } else {
           print("AUDIO_SERVICE_ERROR: Failed to fetch stream for $videoId: $e");
           rethrow;
+        }
+      }
+    }
+    return null;
+  }
+
+  String? _readValidCachedUrl(String videoId) {
+    final memUrl = _urlCache[videoId];
+    if (memUrl != null && memUrl.isNotEmpty) {
+      return memUrl;
+    }
+
+    if (_cacheBox != null && _cacheBox!.isOpen && _cacheBox!.containsKey(videoId)) {
+      final cachedData = _cacheBox!.get(videoId);
+      if (_isCacheValid(cachedData) && cachedData is Map) {
+        final url = cachedData['url'] as String?;
+        if (url != null && url.isNotEmpty) {
+          _urlCache[videoId] = url;
+          return url;
         }
       }
     }
@@ -140,7 +167,6 @@ class AudioPlayerService {
     _activePrefetches.add(videoId);
     try {
       await getStreamUrl(videoId);
-      print("AUDIO_SERVICE_PREFETCH: Cached $videoId");
     } catch (e) {
       print("AUDIO_SERVICE_PREFETCH_SKIPPED: Video $videoId unavailable ($e)");
     } finally {

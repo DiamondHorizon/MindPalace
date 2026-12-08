@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct WaypointWatchApp: App {
+struct WatchApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()

@@ -26,11 +26,10 @@ class _GameScreenState extends State<GameScreen> {
   late final WatchConnectivity _watch;
 
   @override
-  @override
   void initState() {
     super.initState();
     loadGame().then((_) {
-      syncPlayersToWatch(); // <--- Sync immediately after loading initial players
+      syncPlayersToWatch();
     });
 
     if (!kIsWeb && (Platform.isIOS || Platform.isAndroid)) {
@@ -59,20 +58,33 @@ class _GameScreenState extends State<GameScreen> {
       farthestPlateWinner = winner;
     });
 
-    syncPlayersToWatch(); // <--- Sync whenever saved game state loads
+    syncPlayersToWatch();
   }
 
   Future<void> syncPlayersToWatch() async {
     if (kIsWeb || (!Platform.isIOS && !Platform.isAndroid)) return;
 
-    final playerNames = widget.players.map((p) => p.name).toList();
+    final playersData = widget.players.asMap().entries.map((entry) {
+      final index = entry.key;
+      final p = entry.value;
+      return {
+        'name': p.name,
+        'zitchDogScore': p.zitchDogScore,
+        'slugBugScore': p.slugBugScore,
+        'roadToiletScore': p.roadToiletScore,
+        'nameThatTuneScore': p.nameThatTuneScore,
+        'artistScore': p.artistScore,
+        'triviaScore': p.triviaScore,
+        'isFarthestPlate': farthestPlateWinner == index,
+      };
+    }).toList();
+
     await _watch.updateApplicationContext({
-      'players': playerNames,
+      'playersData': playersData,
     });
   }
 
   void initWatchListener() {
-    // Listen for incoming score updates from the Apple Watch
     _watch.messageStream.listen((message) {
       if (message.containsKey('playerIndex') && message.containsKey('game')) {
         final int playerIndex = message['playerIndex'];
@@ -91,7 +103,16 @@ class _GameScreenState extends State<GameScreen> {
             player.roadToiletScore = (player.roadToiletScore + delta).clamp(0, 999);
           } else if (game == 'nameThatTune') {
             player.nameThatTuneScore = (player.nameThatTuneScore + delta).clamp(0, 999);
+          } else if (game == 'artist') {
+            player.artistScore = (player.artistScore + delta).clamp(0, 999);
+          } else if (game == 'trivia') {
+            player.triviaScore = (player.triviaScore + delta).clamp(0, 999);
           }
+        });
+        saveGame();
+      } else if (message.containsKey('farthestPlateWinner')) {
+        setState(() {
+          farthestPlateWinner = message['farthestPlateWinner'];
         });
         saveGame();
       }
@@ -108,6 +129,13 @@ class _GameScreenState extends State<GameScreen> {
     await prefs.setString("players", playersJson);
     await prefs.setInt("farthestPlateWinner", farthestPlateWinner);
     syncPlayersToWatch();
+  }
+
+  int getHighestScore() {
+    if (widget.players.isEmpty) return 0;
+    return widget.players.asMap().entries.map((e) {
+      return e.value.totalScore + (farthestPlateWinner == e.key ? 5 : 0);
+    }).reduce((a, b) => a > b ? a : b);
   }
 
   Widget _buildCounterCard({
@@ -157,6 +185,8 @@ class _GameScreenState extends State<GameScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final maxScore = getHighestScore();
+
     return Scaffold(
       backgroundColor: const Color(0xFF000000),
       appBar: AppBar(
@@ -176,6 +206,8 @@ class _GameScreenState extends State<GameScreen> {
         itemCount: widget.players.length,
         itemBuilder: (context, index) {
           final player = widget.players[index];
+          final playerTotal = player.totalScore + (farthestPlateWinner == index ? 5 : 0);
+          final showArtist = (maxScore - playerTotal) >= 10;
 
           return Container(
             margin: const EdgeInsets.only(bottom: 16),
@@ -198,7 +230,7 @@ class _GameScreenState extends State<GameScreen> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    "Total: ${player.totalScore + (farthestPlateWinner == index ? 5 : 0)}",
+                    "Total: $playerTotal",
                     style: const TextStyle(
                       color: Colors.cyanAccent,
                       fontSize: 18,
@@ -210,17 +242,11 @@ class _GameScreenState extends State<GameScreen> {
                     label: "Zitch Dog",
                     value: player.zitchDogScore,
                     onIncrement: () {
-                      setState(() {
-                        player.zitchDogScore++;
-                      });
+                      setState(() { player.zitchDogScore++; });
                       saveGame();
                     },
                     onDecrement: () {
-                      setState(() {
-                        if (player.zitchDogScore > 0) {
-                          player.zitchDogScore--;
-                        }
-                      });
+                      setState(() { if (player.zitchDogScore > 0) player.zitchDogScore--; });
                       saveGame();
                     },
                   ),
@@ -228,17 +254,11 @@ class _GameScreenState extends State<GameScreen> {
                     label: "Slug Bug",
                     value: player.slugBugScore,
                     onIncrement: () {
-                      setState(() {
-                        player.slugBugScore++;
-                      });
+                      setState(() { player.slugBugScore++; });
                       saveGame();
                     },
                     onDecrement: () {
-                      setState(() {
-                        if (player.slugBugScore > 0) {
-                          player.slugBugScore--;
-                        }
-                      });
+                      setState(() { if (player.slugBugScore > 0) player.slugBugScore--; });
                       saveGame();
                     },
                   ),
@@ -246,17 +266,11 @@ class _GameScreenState extends State<GameScreen> {
                     label: "Road Toilet",
                     value: player.roadToiletScore,
                     onIncrement: () {
-                      setState(() {
-                        player.roadToiletScore++;
-                      });
+                      setState(() { player.roadToiletScore++; });
                       saveGame();
                     },
                     onDecrement: () {
-                      setState(() {
-                        if (player.roadToiletScore > 0) {
-                          player.roadToiletScore--;
-                        }
-                      });
+                      setState(() { if (player.roadToiletScore > 0) player.roadToiletScore--; });
                       saveGame();
                     },
                   ),
@@ -264,20 +278,39 @@ class _GameScreenState extends State<GameScreen> {
                     label: "Name That Tune",
                     value: player.nameThatTuneScore,
                     onIncrement: () {
-                      setState(() {
-                        player.nameThatTuneScore++;
-                      });
+                      setState(() { player.nameThatTuneScore++; });
                       saveGame();
                     },
                     onDecrement: () {
-                      setState(() {
-                        if (player.nameThatTuneScore > 0) {
-                          player.nameThatTuneScore--;
-                        }
-                      });
+                      setState(() { if (player.nameThatTuneScore > 0) player.nameThatTuneScore--; });
                       saveGame();
                     },
                   ),
+                  _buildCounterCard(
+                    label: "Trivia",
+                    value: player.triviaScore,
+                    onIncrement: () {
+                      setState(() { player.triviaScore++; });
+                      saveGame();
+                    },
+                    onDecrement: () {
+                      setState(() { if (player.triviaScore > 0) player.triviaScore--; });
+                      saveGame();
+                    },
+                  ),
+                  if (showArtist)
+                    _buildCounterCard(
+                      label: "Artist",
+                      value: player.artistScore,
+                      onIncrement: () {
+                        setState(() { player.artistScore++; });
+                        saveGame();
+                      },
+                      onDecrement: () {
+                        setState(() { if (player.artistScore > 0) player.artistScore--; });
+                        saveGame();
+                      },
+                    ),
                   Container(
                     margin: const EdgeInsets.only(top: 8),
                     decoration: BoxDecoration(

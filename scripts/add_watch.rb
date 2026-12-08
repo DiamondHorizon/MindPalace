@@ -5,16 +5,16 @@ project_path = 'ios/Runner.xcodeproj'
 project = Xcodeproj::Project.open(project_path)
 
 # Clean up existing targets if present
-existing_app = project.targets.find { |t| t.name == 'WaypointWatch' }
+existing_app = project.targets.find { |t| t.name == 'Watch' }
 existing_app.remove_from_project if existing_app
 
-existing_ext = project.targets.find { |t| t.name == 'WaypointWatchExtension' }
+existing_ext = project.targets.find { |t| t.name == 'WatchExtension' }
 existing_ext.remove_from_project if existing_ext
 
 puts "Creating standalone SwiftUI watchOS target..."
 
 # Create a clean standalone application target for watchOS
-watch_target = project.new_target(:application, 'WaypointWatch', :watchos, '10.0')
+watch_target = project.new_target(:application, 'Watch', :watchos, '10.0')
 watch_target.product_type = 'com.apple.product-type.application'
 
 runner_target = project.targets.find { |t| t.name == 'Runner' }
@@ -28,9 +28,9 @@ end
 # Configure Watch App Build Settings
 watch_target.build_configurations.each do |config|
   settings = config.build_settings
-  settings['PRODUCT_NAME'] = 'WaypointWatch'
+  settings['PRODUCT_NAME'] = 'Watch'
   settings['PRODUCT_BUNDLE_IDENTIFIER'] = 'com.example.mindpalace.66WBCP86PJ.watchkitapp'
-  settings['INFOPLIST_FILE'] = 'WaypointWatch/Info.plist'
+  settings['INFOPLIST_FILE'] = 'Watch/Info.plist'
   settings['WATCHOS_DEPLOYMENT_TARGET'] = '10.0'
   settings['TARGETED_DEVICE_FAMILY'] = '4'
   settings['SWIFT_VERSION'] = '5.0'
@@ -44,13 +44,13 @@ watch_target.build_configurations.each do |config|
 end
 
 # Populate file references for source files
-watch_group = project.main_group.find_subpath('WaypointWatch', true)
+watch_group = project.main_group.find_subpath('Watch', true)
 watch_group.set_source_tree('<group>')
 watch_group.files.to_a.each do |f|
-  f.remove_from_project if f.path && f.path.include?('WaypointWatch')
+  f.remove_from_project if f.path && f.path.include?('Watch')
 end
 
-Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
+Dir.glob('ios/Watch/**/*').each do |file_path|
   next if File.directory?(file_path)
   next if file_path.include?('ExtensionInfo.plist')
   
@@ -64,18 +64,18 @@ Dir.glob('ios/WaypointWatch/**/*').each do |file_path|
   end
 end
 
-watch_target.product_reference.path = 'WaypointWatch.app'
+watch_target.product_reference.path = 'Watch.app'
 
 # Create shared scheme for building
 schemes_dir = Xcodeproj::XCScheme.shared_data_dir(project_path)
 FileUtils.mkdir_p(schemes_dir)
-scheme_path = File.join(schemes_dir, 'WaypointWatch.xcscheme')
+scheme_path = File.join(schemes_dir, 'Watch.xcscheme')
 
 unless File.exist?(scheme_path)
   scheme = Xcodeproj::XCScheme.new
   scheme.add_build_target(watch_target)
-  scheme.save_as(project_path, 'WaypointWatch', true)
+  scheme.save_as(project_path, 'Watch', true)
 end
 
 project.save
-puts "Successfully configured standalone WaypointWatch target with Runner dependency."
+puts "Successfully configured standalone Watch target with Runner dependency."

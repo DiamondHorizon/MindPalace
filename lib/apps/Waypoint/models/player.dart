@@ -5,12 +5,16 @@ class Player {
   int slugBugScore;
   int roadToiletScore;
   int nameThatTuneScore;
+  int artistScore;
+  int triviaScore;
 
   int get totalScore {
     return zitchDogScore +
         (slugBugScore * 2) +
         (roadToiletScore * 10) +
-        nameThatTuneScore;
+        nameThatTuneScore +
+        artistScore +
+        triviaScore;
   }
 
   Player({
@@ -19,6 +23,8 @@ class Player {
     this.slugBugScore = 0,
     this.roadToiletScore = 0,
     this.nameThatTuneScore = 0,
+    this.artistScore = 0,
+    this.triviaScore = 0,
   });
 
   Map<String, dynamic> toJson() {
@@ -28,16 +34,20 @@ class Player {
       'slugBugScore': slugBugScore,
       'roadToiletScore': roadToiletScore,
       'nameThatTuneScore': nameThatTuneScore,
+      'artistScore': artistScore,
+      'triviaScore': triviaScore,
     };
   }
 
   factory Player.fromJson(Map<String, dynamic> json) {
     return Player(
       name: json['name'],
-      zitchDogScore: json['zitchDogScore'],
-      slugBugScore: json['slugBugScore'],
-      roadToiletScore: json['roadToiletScore'],
-      nameThatTuneScore: json['nameThatTuneScore'],
+      zitchDogScore: json['zitchDogScore'] ?? 0,
+      slugBugScore: json['slugBugScore'] ?? 0,
+      roadToiletScore: json['roadToiletScore'] ?? 0,
+      nameThatTuneScore: json['nameThatTuneScore'] ?? 0,
+      artistScore: json['artistScore'] ?? 0,
+      triviaScore: json['triviaScore'] ?? 0,
     );
   }
 }

@@ -66,6 +66,7 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  flutter_launcher_icons: ^0.13.1
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is
@@ -76,6 +77,20 @@ dev_dependencies:
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
+
+flutter_icons:
+  android: true
+  ios: true
+  image_path: "assets/icons/mind_palace_app_icon.png"
+  windows:
+    generate: true
+    image_path: "assets/icons/mind_palace_app_icon.png"
+  macos:
+    generate: true
+    image_path: "assets/icons/mind_palace_app_icon.png"
+  web:
+    generate: true
+    image_path: "assets/icons/mind_palace_app_icon.png"
 
 # The following section is specific to Flutter packages.
 flutter:
