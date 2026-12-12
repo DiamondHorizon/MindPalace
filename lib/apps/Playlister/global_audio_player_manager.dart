@@ -1,16 +1,390 @@
-import 'widgets/youtube_player_proxy_controller.dart';
+import 'dart:async';
+import 'package:audio_service/audio_service.dart';
+import 'package:flutter/foundation.dart';
+import 'package:hive_ce/hive.dart';
+import 'package:media_kit/media_kit.dart';
 
-class GlobalAudioPlayerManager {
+import 'audio_player_service.dart';
+import 'music_audio_handler.dart';
+
+class GlobalAudioPlayerManager extends ChangeNotifier {
   static final GlobalAudioPlayerManager _instance = GlobalAudioPlayerManager._internal();
   factory GlobalAudioPlayerManager() => _instance;
-  GlobalAudioPlayerManager._internal();
 
-  final YoutubePlayerProxyController controller = YoutubePlayerProxyController();
-  
+  late final Player _player;
+
   String? currentVideoId;
   String? currentSongTitle;
   String? currentArtistName;
   String? currentThumbnailUrl;
   List<dynamic> currentPlaylistTracks = [];
   dynamic currentPlaylistKey;
+  int currentIndex = 0;
+  Duration currentPosition = Duration.zero;
+  Duration currentDuration = Duration.zero;
+  DateTime? _lastTrackStartTime;
+  int _loadGeneration = 0;
+  bool isPlaying = false;
+  bool isTrackLoading = false;
+  bool _isLooping = false;
+  int _lastSavedSecond = -1;
+  int? pendingSeekSeconds;
+  String? _lastOpenedVideoId;
+  DateTime? _lastOpenedAt;
+
+  MusicAudioHandler? _audioHandler;
+  MusicAudioHandler? get audioHandler => _audioHandler;
+
+  GlobalAudioPlayerManager._internal() {
+    _initPlayer();
+  }
+
+  void _initPlayer() {
+    _player = Player();
+
+    if (_player.platform is NativePlayer) {
+      final native = _player.platform as NativePlayer;
+      native.setProperty('vid', 'no');
+      native.setProperty('demuxer-lavf-probesize', '32768');
+      native.setProperty('demuxer-lavf-analyzeduration', '0.5');
+      native.setProperty('cache', 'yes');
+      native.setProperty('cache-secs', '300');
+    }
+
+    _player.stream.completed.listen((isCompleted) {
+      if (!isCompleted) return;
+      final position = _player.state.position;
+      final duration = _player.state.duration;
+      if (duration > Duration.zero && position >= duration - const Duration(seconds: 2)) {
+        if (_isLooping) {
+          _player.seek(Duration.zero);
+          _player.play();
+        } else {
+          _onTrackEnded();
+        }
+      }
+    });
+
+    _player.stream.position.listen((position) {
+      currentPosition = position;
+      if (_player.state.duration > Duration.zero) {
+        currentDuration = _player.state.duration;
+      }
+      final int sec = position.inSeconds;
+      if (currentPlaylistKey != null && sec > 0 && (sec - _lastSavedSecond).abs() >= 3) {
+        _lastSavedSecond = sec;
+        _writeProgressToHive(sec);
+      }
+      notifyListeners();
+    });
+
+    _player.stream.error.listen((error) {
+      print('PLAYER_ERROR_STREAM: $error');
+    });
+
+    _player.stream.playing.listen((playing) {
+      print('PLAYER_STATE: playing=$playing');
+    });
+  }
+
+  void _onTrackEnded() {
+    if (_lastTrackStartTime != null &&
+        DateTime.now().difference(_lastTrackStartTime!) < const Duration(seconds: 2)) {
+      return;
+    }
+
+    if (currentPlaylistTracks.isNotEmpty &&
+        currentIndex < currentPlaylistTracks.length - 1) {
+      playTrackAt(currentIndex + 1);
+    } else {
+      isPlaying = false;
+      currentPosition = Duration.zero;
+      notifyListeners();
+      _audioHandler?.syncPlaybackState(
+        isPlaying: false,
+        position: Duration.zero,
+      );
+    }
+  }
+
+  void attachAudioHandler(AudioHandler handler) {
+    if (handler is MusicAudioHandler) {
+      _audioHandler = handler;
+      _audioHandler!.onPlay = () => resume();
+      _audioHandler!.onPause = () => pause();
+      _audioHandler!.onSkipNext = () => skipNext();
+      _audioHandler!.onSkipPrevious = () => skipPrevious();
+      _audioHandler!.onSeek = (pos) async {
+        currentPosition = pos;
+        await seekTo(pos.inSeconds);
+        await saveCurrentProgress();
+        _audioHandler?.syncPlaybackState(
+          isPlaying: isPlaying,
+          position: currentPosition,
+        );
+      };
+    }
+  }
+
+  // ─── Playback controls (called from UI / audio_service) ───────────────
+
+  Future<void> loadVideo(String videoId) async {
+    if (videoId.isEmpty) return;
+
+    final now = DateTime.now();
+    if (_lastOpenedVideoId == videoId &&
+        _lastOpenedAt != null &&
+        now.difference(_lastOpenedAt!) < const Duration(seconds: 2)) {
+      return;
+    }
+
+    final expectedGen = _loadGeneration;
+    _lastOpenedVideoId = videoId;
+    _lastOpenedAt = now;
+
+    try {
+      print('LOAD_VIDEO: Prefetching $videoId');
+      await AudioPlayerService().prefetchVideo(videoId);
+      if (_loadGeneration != expectedGen) return;  // user skipped, abort
+
+      final String streamUrl = AudioPlayerService().getStreamUrl(videoId);
+      print('LOAD_VIDEO: Opening $streamUrl');
+      await _player.open(Media(streamUrl), play: true);
+      print('LOAD_VIDEO: Opened successfully');
+      if (_loadGeneration != expectedGen) return;
+
+      final int? seekSec = pendingSeekSeconds;
+      if (seekSec != null && seekSec > 0) {
+        pendingSeekSeconds = null;
+        await Future.delayed(const Duration(milliseconds: 250));
+        if (_loadGeneration != expectedGen) return;
+        await _player.seek(Duration(seconds: seekSec));
+      }
+
+      markTrackStarted(videoId);
+    } catch (e, st) {
+      print("PLAYER_ERROR: Failed to load stream: $e");
+      print(st);
+      markTrackStarted(videoId);
+    }
+  }
+
+  Future<void> play() async => _player.play();
+  Future<void> pause() async {
+    await _player.pause();
+    isPlaying = false;
+    await saveCurrentProgress();
+    notifyListeners();
+    _audioHandler?.syncPlaybackState(
+      isPlaying: false,
+      position: currentPosition,
+    );
+  }
+
+  Future<void> resume() async {
+    await _player.play();
+    isPlaying = true;
+    notifyListeners();
+    _audioHandler?.syncPlaybackState(
+      isPlaying: true,
+      position: currentPosition,
+    );
+  }
+
+  Future<void> togglePlayPause() async {
+    if (isPlaying) {
+      await pause();
+    } else {
+      await resume();
+    }
+  }
+
+  Future<void> seekTo(int seconds) async {
+    try {
+      await _player.seek(Duration(seconds: seconds));
+    } catch (e) {
+      print("SEEK_ERROR: $e");
+    }
+  }
+
+  Future<void> setVolume(double volume) async => _player.setVolume(volume);
+
+  Future<void> setPlaybackRate(double rate) async => _player.setRate(rate);
+
+  Future<void> setLooping(bool looping) async {
+    _isLooping = looping;
+    await _player.setPlaylistMode(
+      looping ? PlaylistMode.single : PlaylistMode.none,
+    );
+  }
+
+  bool get isLooping => _isLooping;
+
+  // ─── Track management ─────────────────────────────────────────────────
+
+  void markTrackStarted(String videoId) {
+    if (currentVideoId == videoId && isTrackLoading) {
+      isTrackLoading = false;
+      notifyListeners();
+    }
+    if (currentVideoId == videoId) {
+      _prefetchUpcomingTracks(windowSize: 4);
+    }
+  }
+
+  Future<void> playTrackAt(
+    int index, {
+    int startSeconds = 0,
+    List<dynamic>? tracks,
+    dynamic playlistKey,
+    String fallbackArtist = 'Unknown Artist',
+    String fallbackThumbnail = '',
+  }) async {
+    _lastSavedSecond = startSeconds;
+    pendingSeekSeconds = startSeconds > 0 ? startSeconds : null;
+    final queue = tracks ?? currentPlaylistTracks;
+    if (queue.isEmpty || index < 0 || index >= queue.length) return;
+
+    final gen = ++_loadGeneration;
+    _lastTrackStartTime = DateTime.now();
+
+    final track = queue[index] as Map?;
+    final String videoId = track?['id'] as String? ?? '';
+    final String title = track?['title'] as String? ?? 'Unknown Title';
+    final String artist = track?['artist'] as String? ?? fallbackArtist;
+    final String thumbUrl = track?['thumbnailUrl'] as String? ?? fallbackThumbnail;
+
+    currentPlaylistTracks = List<dynamic>.from(queue);
+    if (playlistKey != null) {
+      currentPlaylistKey = playlistKey;
+    }
+    currentIndex = index;
+    currentVideoId = videoId;
+    currentSongTitle = title;
+    currentArtistName = artist;
+    currentThumbnailUrl = thumbUrl;
+    isPlaying = true;
+    isTrackLoading = true;
+    currentPosition = Duration(seconds: startSeconds);
+
+    notifyListeners();
+
+    if (currentPlaylistKey != null) {
+      await saveQueueSnapshot(
+        playlistKey: currentPlaylistKey,
+        tracks: currentPlaylistTracks,
+        index: currentIndex,
+        videoId: videoId,
+        positionSeconds: startSeconds,
+      );
+    }
+
+    _audioHandler?.syncNowPlaying(
+      id: videoId,
+      title: title,
+      artist: artist,
+      thumbnailUrl: thumbUrl,
+    );
+    _audioHandler?.syncPlaybackState(
+      isPlaying: true,
+      position: currentPosition,
+      isLoading: true,
+    );
+
+    if (videoId.isEmpty || _loadGeneration != gen) return;
+
+    await loadVideo(videoId);
+    if (_loadGeneration != gen) return;
+  }
+
+  Future<void> skipNext() async {
+    if (currentPlaylistTracks.isNotEmpty &&
+        currentIndex < currentPlaylistTracks.length - 1) {
+      await playTrackAt(currentIndex + 1);
+    }
+  }
+
+  Future<void> skipPrevious() async {
+    if (currentIndex > 0) {
+      await playTrackAt(currentIndex - 1);
+    }
+  }
+
+  void _prefetchUpcomingTracks({int windowSize = 3}) {
+    if (currentPlaylistTracks.isEmpty) return;
+    final audioService = AudioPlayerService();
+
+    for (int i = 1; i <= windowSize; i++) {
+      final targetIndex = currentIndex + i;
+      if (targetIndex >= currentPlaylistTracks.length) break;
+      final track = currentPlaylistTracks[targetIndex] as Map?;
+      final nextVideoId = track?['id']?.toString() ?? '';
+      if (nextVideoId.isEmpty || audioService.isCached(nextVideoId)) continue;
+      audioService.prefetchVideo(nextVideoId);
+    }
+  }
+
+  // ─── Progress persistence ─────────────────────────────────────────────
+
+  Future<Box?> _openSettingsBox() async {
+    try {
+      return Hive.isBoxOpen('player_settings')
+          ? Hive.box('player_settings')
+          : await Hive.openBox('player_settings');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _writeProgressToHive(int seconds) async {
+    final box = await _openSettingsBox();
+    if (box == null || !box.isOpen || currentPlaylistKey == null) return;
+    if (currentVideoId != null && currentVideoId!.isNotEmpty) {
+      await box.put('last_video_id_$currentPlaylistKey', currentVideoId);
+    }
+    await box.put('last_position_$currentPlaylistKey', seconds);
+    await box.put('saved_index_$currentPlaylistKey', currentIndex);
+  }
+
+  Future<void> saveQueueSnapshot({
+    required dynamic playlistKey,
+    required List<dynamic> tracks,
+    required int index,
+    String? videoId,
+    int? positionSeconds,
+  }) async {
+    final box = await _openSettingsBox();
+    if (box == null || !box.isOpen || playlistKey == null) return;
+
+    final serializedTracks = tracks
+        .whereType<Map>()
+        .map((t) => Map<String, dynamic>.from(t))
+        .toList();
+
+    await box.put('saved_queue_$playlistKey', serializedTracks);
+    await box.put('saved_index_$playlistKey', index);
+    if (videoId != null && videoId.isNotEmpty) {
+      await box.put('last_video_id_$playlistKey', videoId);
+    }
+    if (positionSeconds != null && positionSeconds > 0) {
+      await box.put('last_position_$playlistKey', positionSeconds);
+    }
+  }
+
+  Future<void> saveCurrentProgress() async {
+    if (currentPlaylistKey == null) return;
+    await saveQueueSnapshot(
+      playlistKey: currentPlaylistKey,
+      tracks: currentPlaylistTracks,
+      index: currentIndex,
+      videoId: currentVideoId,
+      positionSeconds: currentPosition.inSeconds,
+    );
+  }
+
+  @override
+  void dispose() {
+    super.dispose();
+    _player.dispose();
+  }
 }

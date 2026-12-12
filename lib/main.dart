@@ -1,24 +1,24 @@
+import 'dart:io';
+
 import 'package:audio_service/audio_service.dart';
+import 'package:audio_session/audio_session.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:mindpalace/apps/Playlister/audio_player_service.dart';
-import 'package:mindpalace/apps/Playlister/music_audio_handler.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:media_kit/media_kit.dart';
 
 import 'apps/Hub/screens/app_hub_screen.dart';
 import 'core/database/db_service.dart';
+import 'apps/Playlister/music_audio_handler.dart';
+import 'apps/Playlister/global_audio_player_manager.dart';
+import 'apps/Playlister/proxy/proxy_initializer.dart';
 
-late AudioHandler audioHandler;
+AudioHandler? audioHandler;
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Initialize Hive cache immediately on boot
-  try {
-    await AudioPlayerService().initHive();
-  } catch (e) {
-    print("AUDIO_CACHE_INIT_ERROR: $e");
-  }
+  // Start the local proxy first
+  await ProxyManager().init();
 
   // Safely initialize MediaKit
   try {
@@ -27,7 +27,18 @@ void main() async {
     print("MEDIA_KIT_INIT_ERROR: $e");
   }
 
-  // Initialize AudioService with error handling to prevent white screen freeze
+  // Configure audio session for iOS background playback
+  try {
+    final session = await AudioSession.instance;
+    await session.configure(const AudioSessionConfiguration(
+      avAudioSessionCategory: AVAudioSessionCategory.playback,
+    ));
+    await session.setActive(true);
+  } catch (e) {
+    print("AUDIO_SESSION_INIT_ERROR: $e");
+  }
+
+  // Initialize AudioService
   try {
     audioHandler = await AudioService.init(
       builder: () => MusicAudioHandler(),
@@ -38,11 +49,14 @@ void main() async {
         androidStopForegroundOnPause: false,
       ),
     );
+    if (audioHandler != null) {
+      GlobalAudioPlayerManager().attachAudioHandler(audioHandler!);
+    }
   } catch (e) {
     print("AUDIO_SERVICE_INIT_ERROR: $e");
   }
 
-  // Load environment variables safely
+  // Load environment variables
   try {
     await dotenv.load(fileName: ".env");
   } catch (e) {
@@ -54,6 +68,25 @@ void main() async {
     await CoreDatabase.init();
   } catch (e) {
     print("DATABASE_INIT_ERROR: $e");
+  }
+
+  if (Platform.isWindows) {
+    final exeDir = File(Platform.resolvedExecutable).parent.path;
+    final ytdlp = File('$exeDir\\yt-dlp.exe');
+
+    // Copy from project root bin/ if not already there (same logic as _ensureBinaries)
+    if (!ytdlp.existsSync()) {
+      var dir = Directory(exeDir);
+      for (int i = 0; i < 5; i++) {
+        dir = dir.parent;
+      }
+      final source = File('${dir.path}\\bin\\yt-dlp.exe');
+      if (source.existsSync()) {
+        source.copySync('$exeDir\\yt-dlp.exe');
+      }
+    }
+
+    ProxyManager().server.setYtDlpPath('$exeDir\\yt-dlp.exe');
   }
 
   runApp(

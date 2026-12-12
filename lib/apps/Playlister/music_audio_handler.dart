@@ -1,58 +1,98 @@
 import 'package:audio_service/audio_service.dart';
-import 'package:just_audio/just_audio.dart';
 
-class MusicAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler {
-  final AudioPlayer player = AudioPlayer();
+class MusicAudioHandler extends BaseAudioHandler with SeekHandler {
+  void Function()? onPlay;
+  void Function()? onPause;
+  void Function()? onSkipNext;
+  void Function()? onSkipPrevious;
+  void Function()? onStop;
+  Future<void> Function(Duration position)? onSeek;
 
-  MusicAudioHandler() {
-    // Broadcast player state changes so lock screens and notifications update
-    player.playbackEventStream.map(_transformEvent).pipe(playbackState);
-  }
-
-  PlaybackState _transformEvent(PlaybackEvent event) {
-    return PlaybackState(
-      controls: [
-        MediaControl.skipToPrevious,
-        player.playing ? MediaControl.pause : MediaControl.play,
-        MediaControl.skipToNext,
-        MediaControl.stop,
-      ],
-      systemActions: const {
-        MediaAction.seek,
-        MediaAction.seekForward,
-        MediaAction.seekBackward,
-      },
-      androidCompactActionIndices: const [1],
-      processingState: const {
-        ProcessingState.idle: AudioProcessingState.idle,
-        ProcessingState.loading: AudioProcessingState.loading,
-        ProcessingState.buffering: AudioProcessingState.buffering,
-        ProcessingState.ready: AudioProcessingState.ready,
-        ProcessingState.completed: AudioProcessingState.completed,
-      }[player.processingState]!,
-      playing: player.playing,
-      updatePosition: player.position,
-      bufferedPosition: player.bufferedPosition,
-      speed: player.speed,
+  void syncNowPlaying({
+    required String id,
+    required String title,
+    required String artist,
+    String thumbnailUrl = '',
+    Duration? duration,
+  }) {
+    mediaItem.add(
+      MediaItem(
+        id: id,
+        title: title,
+        artist: artist,
+        album: 'Playlister',
+        duration: duration,
+        artUri: thumbnailUrl.isNotEmpty ? Uri.tryParse(thumbnailUrl) : null,
+      ),
     );
   }
 
-  Future<void> setAudioSource(Uri uri) async {
-    await player.setAudioSource(AudioSource.uri(uri));
+  void syncPlaybackState({
+    required bool isPlaying,
+    required Duration position,
+    Duration? bufferedPosition,
+    double speed = 1.0,
+    bool isLoading = false,
+  }) {
+    playbackState.add(
+      PlaybackState(
+        controls: [
+          MediaControl.skipToPrevious,
+          isPlaying ? MediaControl.pause : MediaControl.play,
+          MediaControl.skipToNext,
+          MediaControl.stop,
+        ],
+        systemActions: const {
+          MediaAction.play,
+          MediaAction.pause,
+          MediaAction.skipToNext,
+          MediaAction.skipToPrevious,
+          MediaAction.seek,
+          MediaAction.seekForward,
+          MediaAction.seekBackward,
+          MediaAction.stop,
+        },
+        androidCompactActionIndices: const [0, 1, 2],
+        processingState:
+            isLoading ? AudioProcessingState.loading : AudioProcessingState.ready,
+        playing: isPlaying,
+        updatePosition: position,
+        bufferedPosition: bufferedPosition ?? position,
+        speed: speed,
+      ),
+    );
   }
 
   @override
-  Future<void> play() => player.play();
+  Future<void> play() async {
+    onPlay?.call();
+  }
 
   @override
-  Future<void> pause() => player.pause();
+  Future<void> pause() async {
+    onPause?.call();
+  }
 
   @override
-  Future<void> seek(Duration position) => player.seek(position);
+  Future<void> skipToNext() async {
+    onSkipNext?.call();
+  }
+
+  @override
+  Future<void> skipToPrevious() async {
+    onSkipPrevious?.call();
+  }
+
+  @override
+  Future<void> seek(Duration position) async {
+    if (onSeek != null) {
+      await onSeek!.call(position);
+    }
+  }
 
   @override
   Future<void> stop() async {
-    await player.stop();
+    onStop?.call();
     await super.stop();
   }
 }
