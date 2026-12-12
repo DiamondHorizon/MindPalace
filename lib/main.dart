@@ -90,8 +90,14 @@ void main() async {
   }
 
   runApp(
-    const MaterialApp(
-      home: HomeLauncherScreen(),
+    MaterialApp(
+      home: const HomeLauncherScreen(),
+      builder: (context, child) {
+        if (Platform.isWindows) {
+          return ExcludeSemantics(child: child!);
+        }
+        return child!;
+      },
     ),
   );
 }

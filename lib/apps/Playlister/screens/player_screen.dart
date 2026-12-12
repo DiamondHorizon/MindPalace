@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:hive_ce/hive.dart';
@@ -46,6 +45,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   int _loadGeneration = 0;
 
   int get currentIndex => _manager.currentIndex;
+  double? _seekPosition;
 
   @override
   void initState() {
@@ -199,134 +199,6 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         content: Text('YouTube link copied to clipboard!'),
         duration: Duration(seconds: 2),
       ),
-    );
-  }
-
-  Widget _buildWindowsSeekBar({
-    required double currentSeconds,
-    required double maxSeconds,
-  }) {
-    final progress =
-        maxSeconds <= 0 ? 0.0 : (currentSeconds / maxSeconds).clamp(0.0, 1.0);
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        return GestureDetector(
-          onTapDown: (details) async {
-            final percent =
-                (details.localPosition.dx / constraints.maxWidth)
-                    .clamp(0.0, 1.0);
-
-            final seconds =
-                (maxSeconds * percent).round();
-
-            await _manager.seekTo(seconds);
-          },
-          child: SizedBox(
-            height: 24,
-            child: Stack(
-              alignment: Alignment.centerLeft,
-              children: [
-                Container(
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.white24,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-                FractionallySizedBox(
-                  widthFactor: progress,
-                  child: Container(
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                Align(
-                  alignment: Alignment(
-                    (-1 + progress * 2).clamp(-1.0, 1.0),
-                    0,
-                  ),
-                  child: Container(
-                    width: 12,
-                    height: 12,
-                    decoration: const BoxDecoration(
-                      color: Colors.white,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildWindowsVolumeBar() {
-    final progress = (_volume / 100).clamp(0.0, 1.0);
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        return GestureDetector(
-          onTapDown: (details) async {
-            final percent =
-                (details.localPosition.dx / constraints.maxWidth)
-                    .clamp(0.0, 1.0);
-
-            final volume = percent * 100.0;
-
-            setState(() {
-              _volume = volume;
-            });
-
-            await _manager.setVolume(volume);
-            await _settingsBox?.put('volume', volume);
-          },
-          child: SizedBox(
-            height: 24,
-            child: Stack(
-              alignment: Alignment.centerLeft,
-              children: [
-                Container(
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.white24,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-                FractionallySizedBox(
-                  widthFactor: progress,
-                  child: Container(
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.cyanAccent,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                Align(
-                  alignment: Alignment(
-                    (-1 + progress * 2).clamp(-1.0, 1.0),
-                    0,
-                  ),
-                  child: Container(
-                    width: 12,
-                    height: 12,
-                    decoration: const BoxDecoration(
-                      color: Colors.cyanAccent,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
     );
   }
 
@@ -693,40 +565,33 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                               });
                             }
 
-                            final double currentSeconds = pos.inSeconds.toDouble().clamp(0.0, maxSeconds);
-
                             return Column(
                               children: [
-                                Platform.isWindows
-                                  ? _buildWindowsSeekBar(
-                                      currentSeconds: currentSeconds,
-                                      maxSeconds: maxSeconds,
-                                    )
-                                  : SliderTheme(
-                                      data: SliderTheme.of(context).copyWith(
-                                        activeTrackColor: Colors.white,
-                                        inactiveTrackColor: Colors.white24,
-                                        thumbColor: Colors.white,
-                                        trackHeight: 4,
-                                        thumbShape: const RoundSliderThumbShape(
-                                          enabledThumbRadius: 6,
-                                        ),
-                                      ),
-                                      child: Slider(
-                                        value: currentSeconds,
-                                        min: 0.0,
-                                        max: maxSeconds,
-                                        onChanged: (value) {
-                                          // Visual only — actual seek on release
-                                        },
-                                        onChangeEnd: (value) async {
-                                          final targetSeconds = value
-                                              .toInt()
-                                              .clamp(0, maxSeconds.toInt());
-                                          await _manager.seekTo(targetSeconds);
-                                        },
-                                      ),
+                                ExcludeSemantics(
+                                  child: SliderTheme(
+                                    data: SliderTheme.of(context).copyWith(
+                                      activeTrackColor: Colors.white,
+                                      inactiveTrackColor: Colors.white24,
+                                      thumbColor: Colors.white,
+                                      trackHeight: 4,
+                                      thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
                                     ),
+                                    child: Slider(
+                                      value: _seekPosition ??
+                                          _manager.currentPosition.inSeconds.toDouble().clamp(0.0, maxSeconds),
+                                      min: 0.0,
+                                      max: maxSeconds,
+                                      onChanged: (value) {
+                                        setState(() => _seekPosition = value);
+                                      },
+                                      onChangeEnd: (value) async {
+                                        setState(() => _seekPosition = null);
+                                        final targetSeconds = value.toInt().clamp(0, maxSeconds.toInt());
+                                        await _manager.seekTo(targetSeconds);
+                                      },
+                                    ),
+                                  ),
+                                ),
                                 Padding(
                                   padding: const EdgeInsets.symmetric(horizontal: 16.0),
                                   child: Row(
@@ -751,22 +616,22 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                         children: [
                           const Icon(Icons.volume_down, color: Colors.white54, size: 20),
                           Expanded(
-                            child: Platform.isWindows
-                                ? _buildWindowsVolumeBar()
-                                : Slider(
-                                    value: _volume,
-                                    min: 0.0,
-                                    max: 100.0,
-                                    activeColor: Colors.cyanAccent,
-                                    inactiveColor: Colors.white24,
-                                    onChanged: (val) async {
-                                      setState(() => _volume = val);
-                                      await _manager.setVolume(val);
-                                    },
-                                    onChangeEnd: (val) async {
-                                      await _settingsBox?.put('volume', val);
-                                    },
-                                  ),
+                            child: ExcludeSemantics(
+                              child: Slider(
+                                value: _volume,
+                                min: 0.0,
+                                max: 100.0,
+                                activeColor: Colors.cyanAccent,
+                                inactiveColor: Colors.white24,
+                                onChanged: (val) async {
+                                  setState(() => _volume = val);
+                                  await _manager.setVolume(val);
+                                },
+                                onChangeEnd: (val) async {
+                                  await _settingsBox?.put('volume', val);
+                                },
+                              ),
+                            ),
                           ),
                           const Icon(Icons.volume_up, color: Colors.white54, size: 20),
                         ],
