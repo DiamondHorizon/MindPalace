@@ -43,8 +43,6 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   double _playbackRate = 1.0;
 
   Box? _settingsBox;
-  final ValueNotifier<Duration> _positionNotifier = ValueNotifier<Duration>(Duration.zero);
-  Duration _duration = const Duration(minutes: 3);
   int _loadGeneration = 0;
 
   int get currentIndex => _manager.currentIndex;
@@ -79,16 +77,11 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       _isLoading = true;
     } else {
       _isLoading = false;
-      _positionNotifier.value = _manager.currentPosition;
-      if (_manager.currentDuration > Duration.zero) {
-        _duration = _manager.currentDuration;
-      }
     }
 
     _loadSavedPreferences().then((_) {
       if (!mounted || _didInitPlayback) return;
       _didInitPlayback = true;
-      _refillPrefetchWindow();
       if (widget.initialSeekSeconds != null && widget.initialSeekSeconds! > 0) {
         _playTrackAt(startIndex, startSeconds: widget.initialSeekSeconds!);
       } else if (!alreadyPlayingSameTrack && widget.initialVideoId.isNotEmpty) {
@@ -101,7 +94,6 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _stuckPlaybackTimer?.cancel();
-    _positionNotifier.dispose();
     super.dispose();
   }
 
@@ -132,27 +124,6 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     }
   }
 
-  void _refillPrefetchWindow() async {
-    final tracks = _manager.currentPlaylistTracks.isNotEmpty
-        ? _manager.currentPlaylistTracks
-        : widget.playlistTracks;
-    final String? sourceVideoId = _manager.currentVideoId;
-    const int prefetchWindowSize = 4;
-
-    for (int i = 1; i <= prefetchWindowSize; i++) {
-      final int targetIndex = currentIndex + i;
-      if (tracks.isNotEmpty && targetIndex < tracks.length) {
-        final track = tracks[targetIndex] as Map?;
-        final String? videoId = track?['id'] as String?;
-        if (videoId != null && videoId.isNotEmpty && !_audioService.isCached(videoId)) {
-          await Future.delayed(const Duration(milliseconds: 300));
-          if (!mounted || _manager.currentVideoId != sourceVideoId) return;
-          await _audioService.prefetchVideo(videoId);
-        }
-      }
-    }
-  }
-
   Future<void> _playTrackAt(int index, {int startSeconds = 0}) async {
     final tracks = _manager.currentPlaylistTracks.isNotEmpty
         ? _manager.currentPlaylistTracks
@@ -169,8 +140,6 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     if (mounted) {
       setState(() {
         _isLoading = true;
-        _positionNotifier.value = Duration(seconds: startSeconds);
-        _duration = const Duration(minutes: 3);
       });
     }
 
@@ -198,8 +167,6 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     );
 
     if (_loadGeneration != currentGen || !mounted) return;
-
-    _refillPrefetchWindow();
 
     await _manager.setVolume(_volume);
     await _manager.setPlaybackRate(_playbackRate);
@@ -252,9 +219,6 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
 
             final seconds =
                 (maxSeconds * percent).round();
-
-            _positionNotifier.value =
-                Duration(seconds: seconds);
 
             await _manager.seekTo(seconds);
           },
@@ -588,7 +552,6 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                 'thumbnailUrl': _manager.currentThumbnailUrl ?? widget.initialThumbnailUrl,
               };
 
-        final double maxSeconds = _duration.inSeconds.toDouble() > 0 ? _duration.inSeconds.toDouble() : 1.0;
         final String thumbnailUrl =
             (currentTrack['thumbnailUrl'] as String?) ?? _manager.currentThumbnailUrl ?? widget.initialThumbnailUrl;
         final String displayTitle =
@@ -714,10 +677,24 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                       ),
                       const SizedBox(height: 20),
                       ExcludeSemantics(
-                        child: ValueListenableBuilder<Duration>(
-                          valueListenable: _positionNotifier,
-                          builder: (context, pos, _) {
+                        child: Builder(
+                          builder: (context) {
+                            final pos = _manager.currentPosition;
+                            final dur = _manager.currentDuration;
+                            final double maxSeconds = dur.inSeconds.toDouble() > 0 ? dur.inSeconds.toDouble() : 1.0;
+
+                            // Clear loading state once playback actually starts
+                            if (_isLoading && !_manager.isTrackLoading && pos > Duration.zero) {
+                              WidgetsBinding.instance.addPostFrameCallback((_) {
+                                if (mounted) {
+                                  _stuckPlaybackTimer?.cancel();
+                                  setState(() => _isLoading = false);
+                                }
+                              });
+                            }
+
                             final double currentSeconds = pos.inSeconds.toDouble().clamp(0.0, maxSeconds);
+
                             return Column(
                               children: [
                                 Platform.isWindows
@@ -740,17 +717,13 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                                         min: 0.0,
                                         max: maxSeconds,
                                         onChanged: (value) {
-                                          _positionNotifier.value =
-                                              Duration(seconds: value.toInt());
+                                          // Visual only — actual seek on release
                                         },
                                         onChangeEnd: (value) async {
                                           final targetSeconds = value
                                               .toInt()
                                               .clamp(0, maxSeconds.toInt());
-
-                                          await _manager.seekTo(
-                                            targetSeconds,
-                                          );
+                                          await _manager.seekTo(targetSeconds);
                                         },
                                       ),
                                     ),
@@ -763,7 +736,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                                         child: Text(_formatTime(pos), style: const TextStyle(color: Colors.white54, fontSize: 12)),
                                       ),
                                       ExcludeSemantics(
-                                        child: Text(_formatTime(_duration), style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                                        child: Text(_formatTime(dur), style: const TextStyle(color: Colors.white54, fontSize: 12)),
                                       ),
                                     ],
                                   ),

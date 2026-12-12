@@ -78,46 +78,61 @@ class LocalProxyServer {
 
     final rangeHeader = request.headers.value(HttpHeaders.rangeHeader);
 
-    final upstreamUrl = await _resolveStreamUrl(videoId);
-    if (upstreamUrl == null) {
-      print('PROXY: >>> Failed to resolve for $videoId');
-      request.response
-        ..statusCode = 502
-        ..write('Failed to resolve stream for $videoId')
-        ..close();
+    for (int attempt = 0; attempt < 2; attempt++) {
+      final upstreamUrl = await _resolveStreamUrl(videoId);
+      if (upstreamUrl == null) {
+        request.response
+          ..statusCode = 502
+          ..write('Failed to resolve stream for $videoId')
+          ..close();
+        return;
+      }
+
+      final client = HttpClient();
+      client.userAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
+          'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36';
+      final upstreamReq = await client.getUrl(Uri.parse(upstreamUrl));
+
+      if (rangeHeader != null) {
+        upstreamReq.headers.set(HttpHeaders.rangeHeader, rangeHeader);
+      }
+      upstreamReq.headers.set('Referer', 'https://www.youtube.com/');
+      upstreamReq.headers.set('Origin', 'https://www.youtube.com');
+
+      final upstreamRes = await upstreamReq.close();
+      print('PROXY: >>> Upstream status: ${upstreamRes.statusCode}');
+
+      if (upstreamRes.statusCode == 403 || upstreamRes.statusCode == 410) {
+        // URL expired — invalidate cache and retry with a fresh URL
+        print('PROXY: >>> Got ${upstreamRes.statusCode}, re-resolving...');
+        client.close(force: true);
+        await upstreamRes.drain();
+        _cache.remove(videoId);
+        continue;
+      }
+
+      // Success — forward the stream
+      request.response.statusCode = upstreamRes.statusCode;
+      _forwardHeaders(upstreamRes, request.response);
+
+      try {
+        await request.response.addStream(upstreamRes);
+        await request.response.flush();
+        print('PROXY: >>> Stream complete for $videoId');
+      } catch (e) {
+        print('PROXY: Client disconnected for $videoId: $e');
+      } finally {
+        client.close(force: true);
+        await request.response.close();
+      }
       return;
     }
 
-    print('PROXY: >>> Upstream URL: ${upstreamUrl.substring(0, upstreamUrl.length > 80 ? 80 : upstreamUrl.length)}...');
-
-    final client = HttpClient();
-    client.userAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
-        'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36';
-    final upstreamReq = await client.getUrl(Uri.parse(upstreamUrl));
-
-    if (rangeHeader != null) {
-      upstreamReq.headers.set(HttpHeaders.rangeHeader, rangeHeader);
-    }
-
-    upstreamReq.headers.set('Referer', 'https://www.youtube.com/');
-    upstreamReq.headers.set('Origin', 'https://www.youtube.com'); 
-
-    final upstreamRes = await upstreamReq.close();
-    print('PROXY: >>> Upstream status: ${upstreamRes.statusCode}');
-
-    request.response.statusCode = upstreamRes.statusCode;
-    _forwardHeaders(upstreamRes, request.response);
-
-    try {
-      await request.response.addStream(upstreamRes);
-      await request.response.flush();
-      print('PROXY: >>> Stream complete for $videoId');
-    } catch (e) {
-      print('PROXY: Client disconnected for $videoId: $e');
-    } finally {
-      client.close(force: true);
-      await request.response.close();
-    }
+    // Both attempts failed
+    request.response
+      ..statusCode = 502
+      ..write('Stream unavailable')
+      ..close();
   }
 
   void _forwardHeaders(HttpClientResponse upstream, HttpResponse response) {
@@ -146,11 +161,17 @@ class LocalProxyServer {
       return cached.url;
     }
 
-    // Chain onto the previous operation (deadlock-free queue)
     final prev = _lockQueue;
     final completer = Completer<void>();
     _lockQueue = completer.future;
     await prev;
+
+    // Re-check after acquiring the lock (another caller may have resolved it while we waited)
+    final cachedAfterWait = _cache[videoId];
+    if (cachedAfterWait != null && cachedAfterWait._isValid) {
+      completer.complete();
+      return cachedAfterWait.url;
+    }
 
     try {
       // Enforce minimum gap
