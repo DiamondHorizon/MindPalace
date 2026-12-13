@@ -46,22 +46,18 @@ jobs:
           git tag "$NEW_TAG"
           git push origin "$NEW_TAG"
 
-      - uses: subosito/flutter-action@v2
+            - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
-          architecture: x64
+          architecture: arm64
 
       - run: flutter pub get
 
-      - name: Clean stale pods
+      - name: Install pods
+        working-directory: ios
         run: |
-          cd ios
           rm -rf Pods Podfile.lock
           pod install
-          cd ..
-
-      - run: pod repo update
-        working-directory: ios
 
       - name: Install XcodeProj Ruby Gem
         run: sudo gem install xcodeproj
