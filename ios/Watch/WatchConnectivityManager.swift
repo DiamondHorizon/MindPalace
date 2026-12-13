@@ -13,7 +13,7 @@ struct PlayerModel: Identifiable {
     var isFarthestPlate: Bool
     
     var totalScore: Int {
-        zitchDogScore + slugBugScore + roadToiletScore + nameThatTuneScore + artistScore + triviaScore + (isFarthestPlate ? 5 : 0)
+        zitchDogScore + (slugBugScore * 2) + (roadToiletScore * 10) + nameThatTuneScore + artistScore + triviaScore + (isFarthestPlate ? 5 : 0)
     }
 }
 

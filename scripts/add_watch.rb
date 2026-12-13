@@ -88,5 +88,19 @@ unless File.exist?(scheme_path)
   scheme.save_as(project_path, 'Watch', true)
 end
 
+# Add YoutubeStreamExtractor.swift to the Runner target
+runner_target = project.targets.find { |t| t.name == 'Runner' }
+if runner_target
+  extractor_path = 'Runner/YoutubeStreamExtractor.swift'
+  runner_group = project.main_group.find_subpath('Runner', false)
+  existing_ref = runner_group.files.find { |f| f.path == extractor_path }
+  unless existing_ref
+    existing_ref = runner_group.new_file(extractor_path)
+  end
+  unless runner_target.source_build_phase.files_references.include?(existing_ref)
+    runner_target.source_build_phase.add_file_reference(existing_ref)
+  end
+end   
+
 project.save
 puts "Successfully configured standalone Watch target with Runner dependency."
