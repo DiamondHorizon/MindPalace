@@ -53,16 +53,16 @@ struct ContentView: View {
                                     connectivity.sendScoreUpdate(playerIndex: playerIndex, game: "nameThatTune", action: action)
                                 }
 
-                                // Trivia
-                                CounterRow(title: "Trivia", score: player.triviaScore) { action in
-                                    connectivity.sendScoreUpdate(playerIndex: playerIndex, game: "trivia", action: action)
-                                }
-
                                 // Artist (Only shown if 10 or more points behind the lead)
                                 if (maxScore - player.totalScore) >= 10 {
                                     CounterRow(title: "Artist", score: player.artistScore) { action in
                                         connectivity.sendScoreUpdate(playerIndex: playerIndex, game: "artist", action: action)
                                     }
+                                }
+
+                                // Trivia
+                                CounterRow(title: "Trivia", score: player.triviaScore) { action in
+                                    connectivity.sendScoreUpdate(playerIndex: playerIndex, game: "trivia", action: action)
                                 }
 
                                 // Farthest License Plate Toggle

@@ -54,14 +54,24 @@ end
 Dir.glob('ios/Watch/**/*').each do |file_path|
   next if File.directory?(file_path)
   next if file_path.include?('ExtensionInfo.plist')
-  
+
   relative_path = file_path.sub(/^ios\//, '')
   file_ref_item = watch_group.new_file(relative_path)
 
   if file_path.end_with?('.swift')
     watch_target.source_build_phase.add_file_reference(file_ref_item)
-  elsif file_path.end_with?('.xcassets')
-    watch_target.resources_build_phase.add_file_reference(file_ref_item)
+  end
+end
+
+# Add Watch Assets.xcassets to resources build phase
+xcassets_rel_path = 'Watch/Assets.xcassets'
+xcassets_abs_path = File.join('ios', xcassets_rel_path)
+
+if File.directory?(xcassets_abs_path)
+  xcassets_ref = watch_group.files.find { |f| f.path == xcassets_rel_path } ||
+                 watch_group.new_file(xcassets_rel_path)
+  unless watch_target.resources_build_phase.files_references.include?(xcassets_ref)
+    watch_target.resources_build_phase.add_file_reference(xcassets_ref)
   end
 end
 

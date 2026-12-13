@@ -210,18 +210,6 @@ class _GameScreenState extends State<GameScreen> {
                       await _watchService.saveAndSync();
                     },
                   ),
-                  _buildCounterCard(
-                    label: "Trivia",
-                    value: player.triviaScore,
-                    onIncrement: () async {
-                      player.triviaScore++;
-                      await _watchService.saveAndSync();
-                    },
-                    onDecrement: () async {
-                      if (player.triviaScore > 0) player.triviaScore--;
-                      await _watchService.saveAndSync();
-                    },
-                  ),
                   if (showArtist)
                     _buildCounterCard(
                       label: "Artist",
@@ -235,6 +223,18 @@ class _GameScreenState extends State<GameScreen> {
                         await _watchService.saveAndSync();
                       },
                     ),
+                  _buildCounterCard(
+                    label: "Trivia",
+                    value: player.triviaScore,
+                    onIncrement: () async {
+                      player.triviaScore++;
+                      await _watchService.saveAndSync();
+                    },
+                    onDecrement: () async {
+                      if (player.triviaScore > 0) player.triviaScore--;
+                      await _watchService.saveAndSync();
+                    },
+                  ),
                   Container(
                     margin: const EdgeInsets.only(top: 8),
                     decoration: BoxDecoration(

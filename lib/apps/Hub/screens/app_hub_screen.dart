@@ -1,12 +1,15 @@
+import 'dart:io';
+import 'package:intl/intl.dart';
+import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:mindpalace/core/sync/sync_router.dart';
+
+import '../../../core/sync/sync_router.dart';
 import '../../MindPalace/screens/notes_screen.dart';
 import '../../Playlister/screens/playlists_screen.dart';
 import '../../Waypoint/screens/waypoint_screen.dart';
 import '../../Youtubey/screens/youtubey_screen.dart';
 import '../../Playlister/widgets/mini_player_bar.dart';
-import 'package:intl/intl.dart';
-import 'dart:async';
 
 class HomeLauncherScreen extends StatefulWidget {
   const HomeLauncherScreen({super.key});
@@ -135,57 +138,74 @@ class _HomeLauncherScreenState extends State<HomeLauncherScreen> {
 
   Widget _buildHomeScreenGrid() {
     final screenWidth = MediaQuery.sizeOf(context).width;
+    final bool isIos = !kIsWeb && Platform.isIOS;
     final bool isCompact = screenWidth < 600;
     final double horizontalPad = isCompact ? 16.0 : 28.0;
     final double topPad = isCompact ? 16.0 : 48.0;
+
+    final titleWidget = Text(
+      'MindPalace OS',
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        color: Colors.white70,
+        fontSize: isCompact ? 16 : 18,
+        fontWeight: FontWeight.w600,
+        letterSpacing: 0.4,
+      ),
+    );
+
+    final dateTimeWidget = Text(
+      '${DateFormat.MMMd().format(_now)} · ${DateFormat.Hm().format(_now)}',
+      maxLines: 1,
+      softWrap: false,
+      style: TextStyle(
+        color: Colors.white54,
+        fontSize: isCompact ? 12 : 14,
+        fontWeight: FontWeight.w500,
+      ),
+    );
+
+    final qrButtonWidget = IconButton(
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+      icon: const Icon(Icons.qr_code_scanner, color: Colors.cyanAccent, size: 22),
+      tooltip: 'Sync Data',
+      onPressed: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (context) => const SyncRouter()),
+        );
+      },
+    );
 
     return Padding(
       padding: EdgeInsets.fromLTRB(horizontalPad, topPad, horizontalPad, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Flexible(
-                child: Text(
-                  'MindPalace OS',
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: Colors.white70,
-                    fontSize: isCompact ? 16 : 18,
-                    fontWeight: FontWeight.w600,
-                    letterSpacing: 0.4,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                '${DateFormat.MMMd().format(_now)} · ${DateFormat.Hm().format(_now)}',
-                maxLines: 1,
-                softWrap: false,
-                style: TextStyle(
-                  color: Colors.white54,
-                  fontSize: isCompact ? 12 : 14,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              const SizedBox(width: 4),
-              IconButton(
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-                icon: const Icon(Icons.qr_code_scanner, color: Colors.cyanAccent, size: 22),
-                tooltip: 'Sync Data',
-                onPressed: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(builder: (context) => const SyncRouter()),
-                  );
-                },
-              ),
-            ],
-          ),
+          if (isIos) ...[
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Flexible(child: titleWidget),
+                const SizedBox(width: 8),
+                qrButtonWidget,
+              ],
+            ),
+            const SizedBox(height: 6),
+            Center(child: dateTimeWidget),
+          ] else ...[
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Flexible(child: titleWidget),
+                dateTimeWidget,
+                qrButtonWidget,
+              ],
+            ),
+          ],
           const SizedBox(height: 28),
           Expanded(
             child: GridView.builder(
