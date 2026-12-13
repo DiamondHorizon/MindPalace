@@ -49,15 +49,12 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
-          architecture: arm64
+          architecture: x64
 
       - run: flutter pub get
 
-      - name: Install pods
+      - run: pod repo update
         working-directory: ios
-        run: |
-          rm -rf Pods Podfile.lock
-          pod install
 
       - name: Install XcodeProj Ruby Gem
         run: sudo gem install xcodeproj
