@@ -41,6 +41,7 @@ watch_target.build_configurations.each do |config|
   settings['ONLY_ACTIVE_ARCH'] = 'NO'
   settings['SKIP_INSTALL'] = 'NO'
   settings['ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES'] = 'YES'
+  settings['ASSETCATALOG_COMPILER_APPICON_NAME'] = 'AppIcon'
 end
 
 # Populate file references for source files

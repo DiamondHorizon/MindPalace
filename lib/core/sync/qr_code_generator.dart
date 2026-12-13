@@ -19,17 +19,18 @@ class _ComputerSyncServerScreenState extends State<ComputerSyncServerScreen> {
   String? _syncUrl;
   String _statusMessage = 'Ready to start sync server';
 
-  Future<String> _getLocalIpAddress() async {
+  Future<String?> _getLocalIpAddress() async {
     try {
       for (var interface in await NetworkInterface.list(type: InternetAddressType.IPv4)) {
         for (var addr in interface.addresses) {
-          if (!addr.isLoopback && (addr.address.startsWith('192.') || addr.address.startsWith('10.') || addr.address.startsWith('172.'))) {
-            return addr.address;
-          }
+          if (addr.isLoopback) continue;
+          final ip = addr.address;
+          if (ip.startsWith('169.254.')) continue;
+          return ip;
         }
       }
     } catch (_) {}
-    return '127.0.0.1';
+    return null;
   }
 
   Future<void> _startServer() async {
@@ -37,7 +38,14 @@ class _ComputerSyncServerScreenState extends State<ComputerSyncServerScreen> {
       _statusMessage = 'Starting server...';
     });
 
-    String ip = await _getLocalIpAddress();
+    final String? ip = await _getLocalIpAddress();
+    if (ip == null || ip.isEmpty) {
+      setState(() {
+        _statusMessage =
+            'No local Wi-Fi/LAN IP found. Connect your computer to Wi-Fi/LAN and try again.';
+      });
+      return;
+    }
     final router = shelf_router.Router();
 
     router.post('/sync-data', (shelf.Request request) async {
@@ -93,20 +101,26 @@ class _ComputerSyncServerScreenState extends State<ComputerSyncServerScreen> {
             }
           }
 
+          final existingPlaylist =
+              existingKey != null ? playlistsBox.get(existingKey) as Map? : null;
+          final mergedYoutubeUrl =
+              incoming['youtubeUrl'] ?? existingPlaylist?['youtubeUrl'];
+
+          final playlistMap = {
+            'id': incomingId ??
+                existingPlaylist?['id'] ??
+                DateTime.now().millisecondsSinceEpoch.toString(),
+            'title': incoming['title'],
+            'tracks': incoming['tracks'],
+            if (mergedYoutubeUrl != null && mergedYoutubeUrl.toString().isNotEmpty)
+              'youtubeUrl': mergedYoutubeUrl,
+            'updatedAt': incoming['updatedAt'],
+          };
+
           if (existingKey != null) {
-            playlistsBox.put(existingKey, {
-              'id': incomingId,
-              'title': incoming['title'],
-              'tracks': incoming['tracks'],
-              'updatedAt': incoming['updatedAt'],
-            });
+            playlistsBox.put(existingKey, playlistMap);
           } else {
-            playlistsBox.add({
-              'id': incomingId ?? DateTime.now().millisecondsSinceEpoch.toString(),
-              'title': incoming['title'],
-              'tracks': incoming['tracks'],
-              'updatedAt': incoming['updatedAt'],
-            });
+            playlistsBox.add(playlistMap);
           }
         }
 
@@ -135,6 +149,7 @@ class _ComputerSyncServerScreenState extends State<ComputerSyncServerScreen> {
             'id': p['id'] ?? key.toString(),
             'title': p['title'],
             'tracks': p['tracks'],
+            'youtubeUrl': p['youtubeUrl'],
             'updatedAt': p['updatedAt'],
           });
         }
@@ -154,7 +169,7 @@ class _ComputerSyncServerScreenState extends State<ComputerSyncServerScreen> {
     });
 
     try {
-      _server = await shelf_io.serve(router.call, ip, 8080);
+      _server = await shelf_io.serve(router.call, InternetAddress.anyIPv4, 8080);
       setState(() {
         _syncUrl = 'http://$ip:8080/sync-data';
         _statusMessage = 'Server active on $ip:8080. Scan QR code with phone.';

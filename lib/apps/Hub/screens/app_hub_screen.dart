@@ -134,54 +134,66 @@ class _HomeLauncherScreenState extends State<HomeLauncherScreen> {
   }
 
   Widget _buildHomeScreenGrid() {
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final bool isCompact = screenWidth < 600;
+    final double horizontalPad = isCompact ? 16.0 : 28.0;
+    final double topPad = isCompact ? 16.0 : 48.0;
+
     return Padding(
-      padding: const EdgeInsets.fromLTRB(28, 48, 28, 24),
+      padding: EdgeInsets.fromLTRB(horizontalPad, topPad, horizontalPad, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SizedBox(
-            width: double.infinity,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
+          Row(
+            children: [
+              Flexible(
+                child: Text(
                   'MindPalace OS',
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: Colors.white70,
-                    fontSize: 18,
+                    fontSize: isCompact ? 16 : 18,
                     fontWeight: FontWeight.w600,
-                    letterSpacing: 0.5,
+                    letterSpacing: 0.4,
                   ),
                 ),
-                Text(
-                  '${DateFormat.MMMMd().format(_now)}  ·  ${DateFormat.Hm().format(_now)}',
-                  style: const TextStyle(
-                    color: Colors.white54,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                  ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                '${DateFormat.MMMd().format(_now)} · ${DateFormat.Hm().format(_now)}',
+                maxLines: 1,
+                softWrap: false,
+                style: TextStyle(
+                  color: Colors.white54,
+                  fontSize: isCompact ? 12 : 14,
+                  fontWeight: FontWeight.w500,
                 ),
-                IconButton(
-                  icon: const Icon(Icons.qr_code_scanner, color: Colors.cyanAccent),
-                  tooltip: 'Sync Data',
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (context) => const SyncRouter()),
-                    );
-                  },
-                ),
-              ],
-            ),
+              ),
+              const SizedBox(width: 4),
+              IconButton(
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                icon: const Icon(Icons.qr_code_scanner, color: Colors.cyanAccent, size: 22),
+                tooltip: 'Sync Data',
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (context) => const SyncRouter()),
+                  );
+                },
+              ),
+            ],
           ),
-          const SizedBox(height: 32),
+          const SizedBox(height: 28),
           Expanded(
             child: GridView.builder(
               itemCount: _installedApps.length,
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: 4,
-                crossAxisSpacing: 20,
-                mainAxisSpacing: 28,
+                crossAxisSpacing: isCompact ? 12 : 20,
+                mainAxisSpacing: isCompact ? 20 : 28,
                 childAspectRatio: 0.78,
               ),
               itemBuilder: (context, index) {

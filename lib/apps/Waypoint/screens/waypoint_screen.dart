@@ -1,8 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../models/player.dart';
+import '../services/waypoint_watch_service.dart';
 import 'game_screen.dart';
-import 'dart:convert';
-import 'package:shared_preferences/shared_preferences.dart';
 
 class WaypointScreen extends StatefulWidget {
   final VoidCallback? onBackToHome;
@@ -14,6 +13,7 @@ class WaypointScreen extends StatefulWidget {
 }
 
 class _WaypointScreenState extends State<WaypointScreen> {
+  final WaypointWatchService _watchService = WaypointWatchService.instance;
   int playerCount = 1;
   bool hasSavedGame = false;
 
@@ -24,7 +24,12 @@ class _WaypointScreenState extends State<WaypointScreen> {
   @override
   void initState() {
     super.initState();
-    loadPlayerNames();
+    _initAndLoad();
+  }
+
+  Future<void> _initAndLoad() async {
+    await _watchService.ensureInitialized();
+    await loadPlayerNames();
   }
 
   @override
@@ -36,23 +41,19 @@ class _WaypointScreenState extends State<WaypointScreen> {
   }
 
   Future<void> loadPlayerNames() async {
-    final prefs = await SharedPreferences.getInstance();
-
-    final playersJson = prefs.getString("players");
-    if (playersJson == null) {
+    await _watchService.loadFromPrefs();
+    final players = _watchService.players;
+    if (players.isEmpty || !mounted) {
       return;
     }
-
-    final decoded = jsonDecode(playersJson);
-
-    final players = (decoded as List)
-        .map((json) => Player.fromJson(json))
-        .toList();
 
     setState(() {
       hasSavedGame = true;
       playerCount = players.length;
 
+      for (final controller in playerControllers) {
+        controller.dispose();
+      }
       playerControllers.clear();
 
       for (final player in players) {
@@ -63,13 +64,6 @@ class _WaypointScreenState extends State<WaypointScreen> {
         );
       }
     });
-  }
-
-  Future<void> clearSavedGame() async {
-    final prefs = await SharedPreferences.getInstance();
-
-    await prefs.remove("players");
-    await prefs.remove("farthestPlateWinner");
   }
 
   @override
@@ -231,12 +225,7 @@ class _WaypointScreenState extends State<WaypointScreen> {
                   ),
                 ),
                 onPressed: () async {
-                  await clearSavedGame();
-
-                  if (!context.mounted) return;
-
-                  List<Player> players = [];
-
+                  final List<Player> players = [];
                   for (var controller in playerControllers) {
                     players.add(
                       Player(
@@ -246,6 +235,10 @@ class _WaypointScreenState extends State<WaypointScreen> {
                       ),
                     );
                   }
+
+                  await _watchService.setActiveGame(players, winner: -1);
+
+                  if (!context.mounted) return;
 
                   Navigator.push(
                     context,
@@ -281,16 +274,40 @@ class _WaypointScreenState extends State<WaypointScreen> {
                       borderRadius: BorderRadius.circular(12),
                     ),
                   ),
-                  onPressed: () {
-                    List<Player> players = [];
+                  onPressed: () async {
+                    final savedPlayers = _watchService.players;
+                    final List<Player> players = [];
 
-                    for (var controller in playerControllers) {
-                      players.add(
-                        Player(
-                          name: controller.text,
-                        ),
-                      );
+                    for (int i = 0; i < playerControllers.length; i++) {
+                      final customName = playerControllers[i].text.trim();
+                      if (i < savedPlayers.length) {
+                        final existing = savedPlayers[i];
+                        players.add(
+                          Player(
+                            name: customName.isEmpty ? existing.name : customName,
+                            zitchDogScore: existing.zitchDogScore,
+                            slugBugScore: existing.slugBugScore,
+                            roadToiletScore: existing.roadToiletScore,
+                            nameThatTuneScore: existing.nameThatTuneScore,
+                            artistScore: existing.artistScore,
+                            triviaScore: existing.triviaScore,
+                          ),
+                        );
+                      } else {
+                        players.add(
+                          Player(
+                            name: customName.isEmpty ? "Player ${i + 1}" : customName,
+                          ),
+                        );
+                      }
                     }
+
+                    await _watchService.setActiveGame(
+                      players,
+                      winner: _watchService.farthestPlateWinner,
+                    );
+
+                    if (!context.mounted) return;
 
                     Navigator.push(
                       context,

@@ -65,6 +65,7 @@ class _PhoneSyncScannerScreenState extends State<PhoneSyncScannerScreen> {
           'id': p['id'] ?? key.toString(),
           'title': p['title'],
           'tracks': p['tracks'],
+          'youtubeUrl': p['youtubeUrl'],
           'updatedAt': p['updatedAt'],
         });
       }
@@ -128,20 +129,26 @@ class _PhoneSyncScannerScreenState extends State<PhoneSyncScannerScreen> {
             }
           }
 
+          final existingPlaylist =
+              existingKey != null ? playlistsBox.get(existingKey) as Map? : null;
+          final mergedYoutubeUrl =
+              incoming['youtubeUrl'] ?? existingPlaylist?['youtubeUrl'];
+
+          final playlistMap = {
+            'id': incomingId ??
+                existingPlaylist?['id'] ??
+                DateTime.now().millisecondsSinceEpoch.toString(),
+            'title': incoming['title'],
+            'tracks': incoming['tracks'],
+            if (mergedYoutubeUrl != null && mergedYoutubeUrl.toString().isNotEmpty)
+              'youtubeUrl': mergedYoutubeUrl,
+            'updatedAt': incoming['updatedAt'],
+          };
+
           if (existingKey != null) {
-            playlistsBox.put(existingKey, {
-              'id': incomingId,
-              'title': incoming['title'],
-              'tracks': incoming['tracks'],
-              'updatedAt': incoming['updatedAt'],
-            });
+            playlistsBox.put(existingKey, playlistMap);
           } else {
-            playlistsBox.add({
-              'id': incomingId ?? DateTime.now().millisecondsSinceEpoch.toString(),
-              'title': incoming['title'],
-              'tracks': incoming['tracks'],
-              'updatedAt': incoming['updatedAt'],
-            });
+            playlistsBox.add(playlistMap);
           }
         }
 

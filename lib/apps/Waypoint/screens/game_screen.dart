@@ -1,12 +1,7 @@
-import 'dart:convert';
-import 'dart:io' show Platform;
-
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:watch_connectivity/watch_connectivity.dart';
 
 import '../models/player.dart';
+import '../services/waypoint_watch_service.dart';
 import '../widgets/score_counter.dart';
 
 class GameScreen extends StatefulWidget {
@@ -22,119 +17,43 @@ class GameScreen extends StatefulWidget {
 }
 
 class _GameScreenState extends State<GameScreen> {
-  int farthestPlateWinner = -1;
-  late final WatchConnectivity _watch;
+  final WaypointWatchService _watchService = WaypointWatchService.instance;
 
   @override
   void initState() {
     super.initState();
-    loadGame().then((_) {
-      syncPlayersToWatch();
-    });
+    _watchService.addListener(_onServiceUpdated);
+    _initScreen();
+  }
 
-    if (!kIsWeb && (Platform.isIOS || Platform.isAndroid)) {
-      _watch = WatchConnectivity();
-      initWatchListener();
+  Future<void> _initScreen() async {
+    await _watchService.ensureInitialized();
+    if (_watchService.players.isEmpty && widget.players.isNotEmpty) {
+      await _watchService.setActiveGame(widget.players, winner: -1);
+    }
+    if (mounted) {
+      setState(() {});
     }
   }
 
-  Future<void> loadGame() async {
-    final prefs = await SharedPreferences.getInstance();
-
-    final playersJson = prefs.getString("players");
-    if (playersJson == null) return;
-
-    final decoded = jsonDecode(playersJson);
-
-    final loadedPlayers = (decoded as List)
-        .map((json) => Player.fromJson(json))
-        .toList();
-
-    final winner = prefs.getInt("farthestPlateWinner") ?? -1;
-
-    setState(() {
-      widget.players.clear();
-      widget.players.addAll(loadedPlayers);
-      farthestPlateWinner = winner;
-    });
-
-    syncPlayersToWatch();
+  void _onServiceUpdated() {
+    if (mounted) {
+      setState(() {});
+    }
   }
 
-  Future<void> syncPlayersToWatch() async {
-    if (kIsWeb || (!Platform.isIOS && !Platform.isAndroid)) return;
-
-    final playersData = widget.players.asMap().entries.map((entry) {
-      final index = entry.key;
-      final p = entry.value;
-      return {
-        'name': p.name,
-        'zitchDogScore': p.zitchDogScore,
-        'slugBugScore': p.slugBugScore,
-        'roadToiletScore': p.roadToiletScore,
-        'nameThatTuneScore': p.nameThatTuneScore,
-        'artistScore': p.artistScore,
-        'triviaScore': p.triviaScore,
-        'isFarthestPlate': farthestPlateWinner == index,
-      };
-    }).toList();
-
-    await _watch.updateApplicationContext({
-      'playersData': playersData,
-    });
-  }
-
-  void initWatchListener() {
-    _watch.messageStream.listen((message) {
-      if (message.containsKey('playerIndex') && message.containsKey('game')) {
-        final int playerIndex = message['playerIndex'];
-        final String game = message['game'];
-        final String action = message['action'];
-
-        setState(() {
-          final player = widget.players[playerIndex];
-          final delta = action == 'increment' ? 1 : -1;
-
-          if (game == 'zitchDog') {
-            player.zitchDogScore = (player.zitchDogScore + delta).clamp(0, 999);
-          } else if (game == 'slugBug') {
-            player.slugBugScore = (player.slugBugScore + delta).clamp(0, 999);
-          } else if (game == 'roadToilet') {
-            player.roadToiletScore = (player.roadToiletScore + delta).clamp(0, 999);
-          } else if (game == 'nameThatTune') {
-            player.nameThatTuneScore = (player.nameThatTuneScore + delta).clamp(0, 999);
-          } else if (game == 'artist') {
-            player.artistScore = (player.artistScore + delta).clamp(0, 999);
-          } else if (game == 'trivia') {
-            player.triviaScore = (player.triviaScore + delta).clamp(0, 999);
-          }
-        });
-        saveGame();
-      } else if (message.containsKey('farthestPlateWinner')) {
-        setState(() {
-          farthestPlateWinner = message['farthestPlateWinner'];
-        });
-        saveGame();
-      }
-    });
-  }
-
-  Future<void> saveGame() async {
-    final prefs = await SharedPreferences.getInstance();
-
-    final playersJson = jsonEncode(
-      widget.players.map((p) => p.toJson()).toList(),
-    );
-
-    await prefs.setString("players", playersJson);
-    await prefs.setInt("farthestPlateWinner", farthestPlateWinner);
-    syncPlayersToWatch();
+  @override
+  void dispose() {
+    _watchService.removeListener(_onServiceUpdated);
+    super.dispose();
   }
 
   int getHighestScore() {
-    if (widget.players.isEmpty) return 0;
-    return widget.players.asMap().entries.map((e) {
-      return e.value.totalScore + (farthestPlateWinner == e.key ? 5 : 0);
+    final players = _watchService.players;
+    final winner = _watchService.farthestPlateWinner;
+    if (players.isEmpty) return 0;
+    return players.asMap().entries.map((e) {
+      return e.value.totalScore + (winner == e.key ? 5 : 0);
     }).reduce((a, b) => a > b ? a : b);
   }
 
@@ -185,6 +104,8 @@ class _GameScreenState extends State<GameScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final players = _watchService.players;
+    final farthestPlateWinner = _watchService.farthestPlateWinner;
     final maxScore = getHighestScore();
 
     return Scaffold(
@@ -203,10 +124,11 @@ class _GameScreenState extends State<GameScreen> {
       ),
       body: ListView.builder(
         padding: const EdgeInsets.all(16),
-        itemCount: widget.players.length,
+        itemCount: players.length,
         itemBuilder: (context, index) {
-          final player = widget.players[index];
-          final playerTotal = player.totalScore + (farthestPlateWinner == index ? 5 : 0);
+          final player = players[index];
+          final playerTotal =
+              player.totalScore + (farthestPlateWinner == index ? 5 : 0);
           final showArtist = (maxScore - playerTotal) >= 10;
 
           return Container(
@@ -241,74 +163,76 @@ class _GameScreenState extends State<GameScreen> {
                   _buildCounterCard(
                     label: "Zitch Dog",
                     value: player.zitchDogScore,
-                    onIncrement: () {
-                      setState(() { player.zitchDogScore++; });
-                      saveGame();
+                    onIncrement: () async {
+                      player.zitchDogScore++;
+                      await _watchService.saveAndSync();
                     },
-                    onDecrement: () {
-                      setState(() { if (player.zitchDogScore > 0) player.zitchDogScore--; });
-                      saveGame();
+                    onDecrement: () async {
+                      if (player.zitchDogScore > 0) player.zitchDogScore--;
+                      await _watchService.saveAndSync();
                     },
                   ),
                   _buildCounterCard(
                     label: "Slug Bug",
                     value: player.slugBugScore,
-                    onIncrement: () {
-                      setState(() { player.slugBugScore++; });
-                      saveGame();
+                    onIncrement: () async {
+                      player.slugBugScore++;
+                      await _watchService.saveAndSync();
                     },
-                    onDecrement: () {
-                      setState(() { if (player.slugBugScore > 0) player.slugBugScore--; });
-                      saveGame();
+                    onDecrement: () async {
+                      if (player.slugBugScore > 0) player.slugBugScore--;
+                      await _watchService.saveAndSync();
                     },
                   ),
                   _buildCounterCard(
                     label: "Road Toilet",
                     value: player.roadToiletScore,
-                    onIncrement: () {
-                      setState(() { player.roadToiletScore++; });
-                      saveGame();
+                    onIncrement: () async {
+                      player.roadToiletScore++;
+                      await _watchService.saveAndSync();
                     },
-                    onDecrement: () {
-                      setState(() { if (player.roadToiletScore > 0) player.roadToiletScore--; });
-                      saveGame();
+                    onDecrement: () async {
+                      if (player.roadToiletScore > 0) player.roadToiletScore--;
+                      await _watchService.saveAndSync();
                     },
                   ),
                   _buildCounterCard(
                     label: "Name That Tune",
                     value: player.nameThatTuneScore,
-                    onIncrement: () {
-                      setState(() { player.nameThatTuneScore++; });
-                      saveGame();
+                    onIncrement: () async {
+                      player.nameThatTuneScore++;
+                      await _watchService.saveAndSync();
                     },
-                    onDecrement: () {
-                      setState(() { if (player.nameThatTuneScore > 0) player.nameThatTuneScore--; });
-                      saveGame();
+                    onDecrement: () async {
+                      if (player.nameThatTuneScore > 0) {
+                        player.nameThatTuneScore--;
+                      }
+                      await _watchService.saveAndSync();
                     },
                   ),
                   _buildCounterCard(
                     label: "Trivia",
                     value: player.triviaScore,
-                    onIncrement: () {
-                      setState(() { player.triviaScore++; });
-                      saveGame();
+                    onIncrement: () async {
+                      player.triviaScore++;
+                      await _watchService.saveAndSync();
                     },
-                    onDecrement: () {
-                      setState(() { if (player.triviaScore > 0) player.triviaScore--; });
-                      saveGame();
+                    onDecrement: () async {
+                      if (player.triviaScore > 0) player.triviaScore--;
+                      await _watchService.saveAndSync();
                     },
                   ),
                   if (showArtist)
                     _buildCounterCard(
                       label: "Artist",
                       value: player.artistScore,
-                      onIncrement: () {
-                        setState(() { player.artistScore++; });
-                        saveGame();
+                      onIncrement: () async {
+                        player.artistScore++;
+                        await _watchService.saveAndSync();
                       },
-                      onDecrement: () {
-                        setState(() { if (player.artistScore > 0) player.artistScore--; });
-                        saveGame();
+                      onDecrement: () async {
+                        if (player.artistScore > 0) player.artistScore--;
+                        await _watchService.saveAndSync();
                       },
                     ),
                   Container(
@@ -323,11 +247,9 @@ class _GameScreenState extends State<GameScreen> {
                         activeColor: Colors.cyanAccent,
                         checkColor: Colors.black,
                         value: farthestPlateWinner == index,
-                        onChanged: (_) {
-                          setState(() {
-                            farthestPlateWinner = index;
-                          });
-                          saveGame();
+                        onChanged: (_) async {
+                          _watchService.farthestPlateWinner = index;
+                          await _watchService.saveAndSync();
                         },
                         title: const Text(
                           "Farthest License Plate",
