@@ -53,6 +53,13 @@ jobs:
 
       - run: flutter pub get
 
+      - name: Clean stale pods
+        run: |
+          cd ios
+          rm -rf Pods Podfile.lock
+          pod install
+          cd ..
+
       - run: pod repo update
         working-directory: ios
 
