@@ -57,7 +57,7 @@ class WatchConnectivityManager: NSObject, ObservableObject, WCSessionDelegate {
     }
     
     private func parsePlayers(_ context: [String: Any]) {
-        if let rawPlayers = context["playersData"] as[[String: Any]] {
+        if let rawPlayers = context["playersData"] as? [[String: Any]] {
             var parsed: [PlayerModel] = []
             for p in rawPlayers {
                 parsed.append(PlayerModel(
