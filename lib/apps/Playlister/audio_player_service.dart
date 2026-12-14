@@ -1,4 +1,5 @@
 import 'proxy/proxy_initializer.dart';
+import 'global_audio_player_manager.dart';
 
 class AudioPlayerService {
   static final AudioPlayerService _instance = AudioPlayerService._internal();
@@ -10,7 +11,12 @@ class AudioPlayerService {
 
   /// Pre-resolve the stream in the background (rate-limited by the proxy).
   Future<void> prefetchVideo(String videoId) async {
-    await ProxyManager().server.prefetch(videoId);
+    try {
+      await ProxyManager().server.prefetch(videoId);
+    } catch (e) {
+      // The error will show in the proxy's print, but also set it here
+      GlobalAudioPlayerManager().lastError = "Prefetch failed: $e";
+    }
   }
 
   /// Check if the URL is already cached (fast path, no network).

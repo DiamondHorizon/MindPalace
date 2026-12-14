@@ -125,6 +125,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   }
 
   Future<void> _playTrackAt(int index, {int startSeconds = 0}) async {
+    _manager.lastError = null;
     final tracks = _manager.currentPlaylistTracks.isNotEmpty
         ? _manager.currentPlaylistTracks
         : widget.playlistTracks;
@@ -547,6 +548,17 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                         style: const TextStyle(color: Colors.white54, fontSize: 16),
                         textAlign: TextAlign.center,
                       ),
+                      if (_manager.lastError != null)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: Text(
+                            _manager.lastError!,
+                            style: const TextStyle(color: Colors.redAccent, fontSize: 11),
+                            textAlign: TextAlign.center,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                       const SizedBox(height: 20),
                       ExcludeSemantics(
                         child: Builder(

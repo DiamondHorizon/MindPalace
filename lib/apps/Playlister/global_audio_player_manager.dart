@@ -31,6 +31,7 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
   int? pendingSeekSeconds;
   String? _lastOpenedVideoId;
   DateTime? _lastOpenedAt;
+  String? lastError;
 
   MusicAudioHandler? _audioHandler;
   MusicAudioHandler? get audioHandler => _audioHandler;
@@ -164,6 +165,7 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
       markTrackStarted(videoId);
     } catch (e, st) {
       print("PLAYER_ERROR: Failed to load stream: $e");
+      lastError = "$e";
       print(st);
       markTrackStarted(videoId);
     }
@@ -219,8 +221,6 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
   }
 
   bool get isLooping => _isLooping;
-
-  // ─── Track management ─────────────────────────────────────────────────
 
   void markTrackStarted(String videoId) {
     if (currentVideoId == videoId && isTrackLoading) {
