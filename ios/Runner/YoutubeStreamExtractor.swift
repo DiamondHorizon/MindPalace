@@ -32,15 +32,14 @@ public class YoutubeStreamExtractor: NSObject, FlutterPlugin {
     }
 
     private func extractAudioUrl(videoId: String, completion: @escaping (String?, String?) -> Void) {
-        // Step 1: Get the player response from YouTube's innertube API
         let innertubeUrl = URL(string: "https://www.youtube.com/youtubei/v1/player?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8")!
 
+        // Use VISIONOS client — returns plain URLs, no PO token needed
         let body: [String: Any] = [
             "context": [
                 "client": [
-                    "clientName": "ANDROID",
-                    "clientVersion": "19.09.37",
-                    "androidSdkVersion": 30,
+                    "clientName": "VISIONOS",
+                    "clientVersion": "1.0.0",
                     "hl": "en",
                     "gl": "US"
                 ]
@@ -53,7 +52,8 @@ public class YoutubeStreamExtractor: NSObject, FlutterPlugin {
         var request = URLRequest(url: innertubeUrl)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("com.google.android.youtube/19.09.37", forHTTPHeaderField: "User-Agent")
+        request.setValue("com.google.ios.youtube/19.09.37", forHTTPHeaderField: "User-Agent")
+        request.setValue("https://www.youtube.com", forHTTPHeaderField: "Origin")
         request.timeoutInterval = 15
 
         do {
@@ -75,7 +75,6 @@ public class YoutubeStreamExtractor: NSObject, FlutterPlugin {
                 return
             }
 
-            // Step 2: Parse the JSON response
             guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                 completion(nil, "Failed to parse JSON response")
                 return
@@ -92,61 +91,15 @@ public class YoutubeStreamExtractor: NSObject, FlutterPlugin {
                 return
             }
 
-            // Step 3: Find the best audio-only format (itag 140 = M4A 128kbps)
-            if let formats = streamingData["formats"] as? [[String: Any]] {
-                var bestUrl: String? = nil
-                var bestBitrate = 0
-
-                for format in formats {
-                    // Only audio-only formats (no video)
-                    guard format["videoEncoding"] == nil || format["videoEncoding"] as? String == "" else {
-                        continue
-                    }
-                    guard let mimeType = format["mimeType"] as? String,
-                          mimeType.hasPrefix("audio/") else {
-                        continue
-                    }
-                    guard let url = format["url"] as? String else {
-                        continue
-                    }
-
-                    // Prefer itag 140 (M4A)
-                    let itag = format["itag"] as? Int ?? 0
-                    let bitrate = format["averageBitrate"] as? Int ?? 0
-
-                    if itag == 140 {
-                        bestUrl = url
-                        bestBitrate = bitrate
-                        break
-                    }
-
-                    if bitrate > bestBitrate {
-                        bestUrl = url
-                        bestBitrate = bitrate
-                    }
-                }
-
-                if let url = bestUrl {
-                    completion(url, nil)
-                } else {
-                    completion(nil, "No audio-only format found")
-                }
-                return
-            }
-
-            // Fallback: adaptiveFormats
+            // Check adaptiveFormats first (audio-only streams are here)
             if let adaptiveFormats = streamingData["adaptiveFormats"] as? [[String: Any]] {
                 var bestUrl: String? = nil
                 var bestBitrate = 0
 
                 for format in adaptiveFormats {
                     guard let mimeType = format["mimeType"] as? String,
-                          mimeType.hasPrefix("audio/") else {
-                        continue
-                    }
-                    guard let url = format["url"] as? String else {
-                        continue
-                    }
+                        mimeType.hasPrefix("audio/") else { continue }
+                    guard let url = format["url"] as? String else { continue }
 
                     let itag = format["itag"] as? Int ?? 0
                     let bitrate = format["averageBitrate"] as? Int ?? 0
@@ -156,7 +109,6 @@ public class YoutubeStreamExtractor: NSObject, FlutterPlugin {
                         bestBitrate = bitrate
                         break
                     }
-
                     if bitrate > bestBitrate {
                         bestUrl = url
                         bestBitrate = bitrate
@@ -165,13 +117,40 @@ public class YoutubeStreamExtractor: NSObject, FlutterPlugin {
 
                 if let url = bestUrl {
                     completion(url, nil)
-                } else {
-                    completion(nil, "No audio format in adaptiveFormats")
+                    return
                 }
-                return
             }
 
-            completion(nil, "No formats array in streamingData")
+            // Fallback: formats (muxed/progressive)
+            if let formats = streamingData["formats"] as? [[String: Any]] {
+                var bestUrl: String? = nil
+                var bestBitrate = 0
+
+                for format in formats {
+                    guard let mimeType = format["mimeType"] as? String else { continue }
+                    guard let url = format["url"] as? String else { continue }
+
+                    let itag = format["itag"] as? Int ?? 0
+                    let bitrate = format["averageBitrate"] as? Int ?? 0
+
+                    // itag 140 = M4A audio-only, itag 18 = MP4 muxed
+                    if itag == 140 {
+                        bestUrl = url
+                        break
+                    }
+                    if mimeType.contains("audio") && bitrate > bestBitrate {
+                        bestUrl = url
+                        bestBitrate = bitrate
+                    }
+                }
+
+                if let url = bestUrl {
+                    completion(url, nil)
+                    return
+                }
+            }
+
+            completion(nil, "No usable audio format found")
         }
 
         task.resume()
