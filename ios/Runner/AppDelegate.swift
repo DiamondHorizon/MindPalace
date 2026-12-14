@@ -16,9 +16,9 @@ import UIKit
         binaryMessenger: controller.binaryMessenger
       )
       let extractor = YoutubeStreamExtractor()
-      controller.binaryMessenger.setMethodCallHandler({ call, result in
-        extractor.handle(call, result: result)
-      }, channel: channel)
+      channel.setMethodCallHandler { call, result in
+          extractor.handle(call, result: result)
+      }
     }
 
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)

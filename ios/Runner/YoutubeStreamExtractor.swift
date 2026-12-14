@@ -76,15 +76,19 @@ public class YoutubeStreamExtractor: NSObject, FlutterPlugin {
             }
 
             // Step 2: Parse the JSON response
-            guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let streamingData = json["streamingData"] as? [String: Any] else {
-                // Check for playabilityStatus errors
-                if let status = json["playabilityStatus"] as? [String: Any],
-                   let reason = status["reason"] as? String {
-                    completion(nil, "YouTube: \(reason)")
-                } else {
-                    completion(nil, "No streamingData in response")
-                }
+            guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                completion(nil, "Failed to parse JSON response")
+                return
+            }
+
+            if let status = json["playabilityStatus"] as? [String: Any],
+            let reason = status["reason"] as? String {
+                completion(nil, "YouTube: \(reason)")
+                return
+            }
+
+            guard let streamingData = json["streamingData"] as? [String: Any] else {
+                completion(nil, "No streamingData in response")
                 return
             }
 
