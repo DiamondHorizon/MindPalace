@@ -12,11 +12,13 @@ import 'core/database/db_service.dart';
 import 'apps/Playlister/music_audio_handler.dart';
 import 'apps/Playlister/global_audio_player_manager.dart';
 import 'apps/Playlister/proxy/proxy_initializer.dart';
+import 'core/debug_log.dart';
 
 AudioHandler? audioHandler;
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  DebugLog();
   await WaypointWatchService.instance.ensureInitialized();
 
   // Start the local proxy first
@@ -26,7 +28,7 @@ void main() async {
   try {
     MediaKit.ensureInitialized();
   } catch (e) {
-    print("MEDIA_KIT_INIT_ERROR: $e");
+    DebugLog().log("MEDIA_KIT_INIT_ERROR: $e");
   }
 
   // Configure audio session for iOS background playback
@@ -37,7 +39,7 @@ void main() async {
     ));
     await session.setActive(true);
   } catch (e) {
-    print("AUDIO_SESSION_INIT_ERROR: $e");
+    DebugLog().log("AUDIO_SESSION_INIT_ERROR: $e");
   }
 
   // Initialize AudioService
@@ -55,21 +57,21 @@ void main() async {
       GlobalAudioPlayerManager().attachAudioHandler(audioHandler!);
     }
   } catch (e) {
-    print("AUDIO_SERVICE_INIT_ERROR: $e");
+    DebugLog().log("AUDIO_SERVICE_INIT_ERROR: $e");
   }
 
   // Load environment variables
   try {
     await dotenv.load(fileName: ".env");
   } catch (e) {
-    print("DOTENV_LOAD_ERROR: $e");
+    DebugLog().log("DOTENV_LOAD_ERROR: $e");
   }
 
   // Initialize database
   try {
     await CoreDatabase.init();
   } catch (e) {
-    print("DATABASE_INIT_ERROR: $e");
+    DebugLog().log("DATABASE_INIT_ERROR: $e");
   }
 
   if (Platform.isWindows) {

@@ -10,6 +10,7 @@ import '../../Playlister/screens/playlists_screen.dart';
 import '../../Waypoint/screens/waypoint_screen.dart';
 import '../../Youtubey/screens/youtubey_screen.dart';
 import '../../Playlister/widgets/mini_player_bar.dart';
+import '../../Settings/log_screen.dart';
 
 class HomeLauncherScreen extends StatefulWidget {
   const HomeLauncherScreen({super.key});
@@ -71,8 +72,20 @@ class _HomeLauncherScreenState extends State<HomeLauncherScreen> {
             ),
             title: const Text('Settings', style: TextStyle(color: Colors.white)),
           ),
-          body: const Center(
-            child: Text('Settings App', style: TextStyle(color: Colors.white, fontSize: 24)),
+          body: Builder(
+            builder: (context) => Center(
+              child: ElevatedButton(
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (context) => const LogScreen(),
+                    ),
+                  );
+                },
+                child: const Text('View Logs'),
+              ),
+            ),
           ),
         ),
       ),

@@ -6,6 +6,7 @@ import 'package:media_kit/media_kit.dart';
 
 import 'audio_player_service.dart';
 import 'music_audio_handler.dart';
+import '../../core/debug_log.dart';
 
 class GlobalAudioPlayerManager extends ChangeNotifier {
   static final GlobalAudioPlayerManager _instance = GlobalAudioPlayerManager._internal();
@@ -31,7 +32,6 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
   int? pendingSeekSeconds;
   String? _lastOpenedVideoId;
   DateTime? _lastOpenedAt;
-  String? lastError;
 
   MusicAudioHandler? _audioHandler;
   MusicAudioHandler? get audioHandler => _audioHandler;
@@ -80,11 +80,11 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
     });
 
     _player.stream.error.listen((error) {
-      print('PLAYER_ERROR_STREAM: $error');
+      DebugLog().log('PLAYER_ERROR_STREAM: $error');
     });
 
     _player.stream.playing.listen((playing) {
-      print('PLAYER_STATE: playing=$playing');
+      DebugLog().log('PLAYER_STATE: playing=$playing');
     });
   }
 
@@ -144,14 +144,14 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
     _lastOpenedAt = now;
 
     try {
-      print('LOAD_VIDEO: Prefetching $videoId');
+      DebugLog().log('LOAD_VIDEO: Prefetching $videoId');
       await AudioPlayerService().prefetchVideo(videoId);
       if (_loadGeneration != expectedGen) return;  // user skipped, abort
 
       final String streamUrl = AudioPlayerService().getStreamUrl(videoId);
-      print('LOAD_VIDEO: Opening $streamUrl');
+      DebugLog().log('LOAD_VIDEO: Opening $streamUrl');
       await _player.open(Media(streamUrl), play: true);
-      print('LOAD_VIDEO: Opened successfully');
+      DebugLog().log('LOAD_VIDEO: Opened successfully');
       if (_loadGeneration != expectedGen) return;
 
       final int? seekSec = pendingSeekSeconds;
@@ -164,8 +164,7 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
 
       markTrackStarted(videoId);
     } catch (e, st) {
-      print("PLAYER_ERROR: Failed to load stream: $e");
-      lastError = "$e";
+      DebugLog().log("PLAYER_ERROR: Failed to load stream: $e");
       print(st);
       markTrackStarted(videoId);
     }
@@ -205,7 +204,7 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
     try {
       await _player.seek(Duration(seconds: seconds));
     } catch (e) {
-      print("SEEK_ERROR: $e");
+      DebugLog().log("SEEK_ERROR: $e");
     }
   }
 
@@ -221,6 +220,8 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
   }
 
   bool get isLooping => _isLooping;
+
+  // ─── Track management ─────────────────────────────────────────────────
 
   void markTrackStarted(String videoId) {
     if (currentVideoId == videoId && isTrackLoading) {

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'ios_extractor.dart';
+import '../../../core/debug_log.dart';
 
 class LocalProxyServer {
   HttpServer? _server;
@@ -25,12 +26,12 @@ class LocalProxyServer {
 
   Future<void> start() async {
     _server = await HttpServer.bind(InternetAddress.loopbackIPv4, _port);
-    print('PROXY: Listening on $baseUrl');
+    DebugLog().log('PROXY: Listening on $baseUrl');
     _server!.listen((HttpRequest request) async {
       try {
         await _route(request);
       } catch (e, st) {
-        print('PROXY_ERROR: $e\n$st');
+        DebugLog().log('PROXY_ERROR: $e\n$st');
         try {
           request.response
             ..statusCode = 500
@@ -74,7 +75,7 @@ class LocalProxyServer {
   }
 
   Future<void> _handleStream(HttpRequest request, String videoId) async {
-    print('PROXY: >>> Stream request received for $videoId');
+    DebugLog().log('PROXY: >>> Stream request received for $videoId');
 
     final rangeHeader = request.headers.value(HttpHeaders.rangeHeader);
 
@@ -100,11 +101,11 @@ class LocalProxyServer {
       upstreamReq.headers.set('Origin', 'https://www.youtube.com');
 
       final upstreamRes = await upstreamReq.close();
-      print('PROXY: >>> Upstream status: ${upstreamRes.statusCode}');
+      DebugLog().log('PROXY: >>> Upstream status: ${upstreamRes.statusCode}');
 
       if (upstreamRes.statusCode == 403 || upstreamRes.statusCode == 410) {
         // URL expired — invalidate cache and retry with a fresh URL
-        print('PROXY: >>> Got ${upstreamRes.statusCode}, re-resolving...');
+        DebugLog().log('PROXY: >>> Got ${upstreamRes.statusCode}, re-resolving...');
         client.close(force: true);
         await upstreamRes.drain();
         _cache.remove(videoId);
@@ -118,9 +119,9 @@ class LocalProxyServer {
       try {
         await request.response.addStream(upstreamRes);
         await request.response.flush();
-        print('PROXY: >>> Stream complete for $videoId');
+        DebugLog().log('PROXY: >>> Stream complete for $videoId');
       } catch (e) {
-        print('PROXY: Client disconnected for $videoId: $e');
+        DebugLog().log('PROXY: Client disconnected for $videoId: $e');
       } finally {
         client.close(force: true);
         await request.response.close();
@@ -184,16 +185,16 @@ class LocalProxyServer {
 
       final url = await _extractUrlWithYtDlp(videoId);
       if (url == null || url.isEmpty) {
-        print('PROXY: yt-dlp returned no URL for $videoId');
+        DebugLog().log('PROXY: yt-dlp returned no URL for $videoId');
         return null;
       }
 
       _cache[videoId] = _CachedStream(url: url, resolvedAt: DateTime.now());
-      print('PROXY: Resolved stream for $videoId');
+      DebugLog().log('PROXY: Resolved stream for $videoId');
       return url;
     } catch (e, st) {
-      print('PROXY: Failed to resolve $videoId: $e');
-      print('PROXY STACK: $st');
+      DebugLog().log('PROXY: Failed to resolve $videoId: $e');
+      DebugLog().log('PROXY STACK: $st');
       if (e.toString().contains('403') || e.toString().contains('bot')) {
         _lastFetchAt = DateTime.now().add(const Duration(seconds: 30));
       }
@@ -213,7 +214,7 @@ class LocalProxyServer {
 
   Future<String?> _extractUrlWindows(String videoId) async {
     if (_ytDlpPath == null || _ytDlpPath!.isEmpty) {
-      print('PROXY: yt-dlp path not set');
+      DebugLog().log('PROXY: yt-dlp path not set');
       return null;
     }
 
@@ -232,7 +233,7 @@ class LocalProxyServer {
     );
 
     if (result.exitCode != 0) {
-      print('PROXY: yt-dlp stderr: ${result.stderr}');
+      DebugLog().log('PROXY: yt-dlp stderr: ${result.stderr}');
       return null;
     }
 
@@ -249,7 +250,7 @@ class LocalProxyServer {
       final result = await _iosExtractor.extractAudioUrl(videoId);
       return result;
     } catch (e) {
-      print('PROXY: iOS extractor failed: $e');
+      DebugLog().log('PROXY: iOS extractor failed: $e');
       return null;
     }
   }

@@ -3,6 +3,7 @@ import 'package:hive_ce_flutter/hive_ce_flutter.dart';
 import '../../../core/database/db_service.dart';
 import '../youtube_import_helper.dart';
 import 'playlist_detail_screen.dart';
+import '../../../core/debug_log.dart';
 
 class PlaylistsScreen extends StatefulWidget {
   final VoidCallback? onBackToHome;
@@ -36,7 +37,7 @@ class _PlaylistsScreenState extends State<PlaylistsScreen> {
         _isAlphabeticalSort = _settingsBox?.get('playlists_alphabetical_sort', defaultValue: false) as bool;
       });
     } catch (e) {
-      print("SETTINGS_LOAD_ERROR: $e");
+      DebugLog().log("SETTINGS_LOAD_ERROR: $e");
     }
   }
 
