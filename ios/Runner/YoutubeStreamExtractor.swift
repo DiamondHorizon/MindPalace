@@ -34,12 +34,12 @@ public class YoutubeStreamExtractor: NSObject, FlutterPlugin {
     private func extractAudioUrl(videoId: String, completion: @escaping (String?, String?) -> Void) {
         let innertubeUrl = URL(string: "https://www.youtube.com/youtubei/v1/player?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8")!
 
-        // Use VISIONOS client — returns plain URLs, no PO token needed
         let body: [String: Any] = [
             "context": [
                 "client": [
-                    "clientName": "VISIONOS",
-                    "clientVersion": "1.0.0",
+                    "clientName": "ANDROID",
+                    "clientVersion": "20.10.38",
+                    "androidSdkVersion": 34,
                     "hl": "en",
                     "gl": "US"
                 ]
@@ -52,8 +52,7 @@ public class YoutubeStreamExtractor: NSObject, FlutterPlugin {
         var request = URLRequest(url: innertubeUrl)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("com.google.ios.youtube/19.09.37", forHTTPHeaderField: "User-Agent")
-        request.setValue("https://www.youtube.com", forHTTPHeaderField: "Origin")
+        request.setValue("com.google.android.youtube/20.10.38", forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 15
 
         do {
@@ -91,7 +90,7 @@ public class YoutubeStreamExtractor: NSObject, FlutterPlugin {
                 return
             }
 
-            // Check adaptiveFormats first (audio-only streams are here)
+            // Check adaptiveFormats first
             if let adaptiveFormats = streamingData["adaptiveFormats"] as? [[String: Any]] {
                 var bestUrl: String? = nil
                 var bestBitrate = 0
@@ -106,7 +105,6 @@ public class YoutubeStreamExtractor: NSObject, FlutterPlugin {
 
                     if itag == 140 {
                         bestUrl = url
-                        bestBitrate = bitrate
                         break
                     }
                     if bitrate > bestBitrate {
@@ -121,7 +119,7 @@ public class YoutubeStreamExtractor: NSObject, FlutterPlugin {
                 }
             }
 
-            // Fallback: formats (muxed/progressive)
+            // Fallback: formats
             if let formats = streamingData["formats"] as? [[String: Any]] {
                 var bestUrl: String? = nil
                 var bestBitrate = 0
@@ -133,7 +131,6 @@ public class YoutubeStreamExtractor: NSObject, FlutterPlugin {
                     let itag = format["itag"] as? Int ?? 0
                     let bitrate = format["averageBitrate"] as? Int ?? 0
 
-                    // itag 140 = M4A audio-only, itag 18 = MP4 muxed
                     if itag == 140 {
                         bestUrl = url
                         break
