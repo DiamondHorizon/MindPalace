@@ -3,8 +3,13 @@ name: iOS-ipa-build
 on:
   workflow_dispatch:
     inputs:
+      version:
+        description: 'Custom version number (e.g. 1.2.0). Leave blank to use auto bump below.'
+        type: string
+        required: false
+        default: ''
       bump:
-        description: 'Version bump'
+        description: 'Fallback version bump (used if version above is blank)'
         type: choice
         options:
           - patch
@@ -24,22 +29,33 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Bump version & create tag
+      - name: Set version & create tag
         id: bump
         run: |
-          LATEST_TAG=$(git tag --sort=-v:refname | head -n 1)
-          if [ -z "$LATEST_TAG" ]; then
-            MAJOR=0; MINOR=1; PATCH=0
+          CUSTOM_VERSION="${{ inputs.version }}"
+          if [ -n "$CUSTOM_VERSION" ]; then
+            CLEAN_VERSION="${CUSTOM_VERSION#v}"
+            if ! [[ "$CLEAN_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "Error: Version must be in X.Y.Z format (e.g. 1.2.0), got '$CUSTOM_VERSION'"
+              exit 1
+            fi
+            NEW_TAG="v${CLEAN_VERSION}"
           else
-            VERSION="${LATEST_TAG#v}"
-            IFS='.' read -r MAJOR MINOR PATCH <<< "$VERSION"
+            LATEST_TAG=$(git tag --sort=-v:refname | head -n 1)
+            if [ -z "$LATEST_TAG" ]; then
+              MAJOR=0; MINOR=1; PATCH=0
+            else
+              VERSION="${LATEST_TAG#v}"
+              IFS='.' read -r MAJOR MINOR PATCH <<< "$VERSION"
+            fi
+            case "${{ inputs.bump }}" in
+              major) MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0 ;;
+              minor) MINOR=$((MINOR + 1)); PATCH=0 ;;
+              patch) PATCH=$((PATCH + 1)) ;;
+            esac
+            NEW_TAG="v${MAJOR}.${MINOR}.${PATCH}"
           fi
-          case "${{ inputs.bump }}" in
-            major) MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0 ;;
-            minor) MINOR=$((MINOR + 1)); PATCH=0 ;;
-            patch) PATCH=$((PATCH + 1)) ;;
-          esac
-          NEW_TAG="v${MAJOR}.${MINOR}.${PATCH}"
+
           echo "new_tag=$NEW_TAG" >> "$GITHUB_OUTPUT"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -155,4 +171,4 @@ jobs:
           file: FlutterIpaExport.ipa
           tag: ${{ steps.bump.outputs.new_tag }}
           overwrite: true
-          body: "Release ${{ steps.bump.outputs.new_tag }} with Apple Watch Support"   
+          body: "Release ${{ steps.bump.outputs.new_tag }} with Apple Watch Support"
