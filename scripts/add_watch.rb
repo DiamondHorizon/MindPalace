@@ -91,7 +91,7 @@ end
 # Add YoutubeStreamExtractor.swift to the Runner target
 runner_target = project.targets.find { |t| t.name == 'Runner' }
 if runner_target
-  extractor_path = 'Runner/YoutubeStreamExtractor.swift'
+  extractor_path = 'YoutubeStreamExtractor.swift'
   runner_group = project.main_group.find_subpath('Runner', false)
   existing_ref = runner_group.files.find { |f| f.path == extractor_path }
   unless existing_ref
