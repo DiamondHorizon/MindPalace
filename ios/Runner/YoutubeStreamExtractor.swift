@@ -32,7 +32,10 @@ public class YoutubeStreamExtractor: NSObject, FlutterPlugin {
     }
 
     private func extractAudioUrl(videoId: String, completion: @escaping (String?, String?) -> Void) {
-        let innertubeUrl = URL(string: "https://www.youtube.com/youtubei/v1/player?key=AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8")!
+        let innertubeUrl = URL(string: "https://www.youtube.com/youtubei/v1/player")!
+
+        // Generate a random visitorData (required since ~2025)
+        let visitorData = generateVisitorData()
 
         let body: [String: Any] = [
             "context": [
@@ -49,7 +52,10 @@ public class YoutubeStreamExtractor: NSObject, FlutterPlugin {
         var request = URLRequest(url: innertubeUrl)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15", forHTTPHeaderField: "User-Agent")
+        request.setValue("com.google.ios.youtube/19.29.2 (iPhone16,2; U; CPU iOS 17_4 like Mac OS X)",
+                        forHTTPHeaderField: "User-Agent")
+        // REQUIRED: visitorData cookie
+        request.setValue("VISITOR_DATA=\(visitorData); ", forHTTPHeaderField: "Cookie")
         request.timeoutInterval = 15
 
         do {
@@ -59,20 +65,15 @@ public class YoutubeStreamExtractor: NSObject, FlutterPlugin {
             return
         }
 
-        let session = URLSession(configuration: .default)
-        let task = session.dataTask(with: request) { data, response, error in
+        URLSession(configuration: .default).dataTask(with: request) { data, _, error in
             if let error = error {
                 completion(nil, "Network error: \(error.localizedDescription)")
                 return
             }
-
-            guard let data = data else {
-                completion(nil, "Empty response")
-                return
-            }
-
-            guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                completion(nil, "Failed to parse JSON response")
+            guard let data = data,
+                let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            else {
+                completion(nil, "Failed to parse response")
                 return
             }
 
@@ -83,70 +84,35 @@ public class YoutubeStreamExtractor: NSObject, FlutterPlugin {
             }
 
             guard let streamingData = json["streamingData"] as? [String: Any] else {
-                completion(nil, "No streamingData in response")
+                completion(nil, "No streamingData")
                 return
             }
 
-            // Check adaptiveFormats first
+            // ✅ PRIMARY: use the HLS manifest (no IP-binding, no range limit)
+            if let hlsUrl = streamingData["hlsManifestUrl"] as? String {
+                completion(hlsUrl, nil)
+                return
+            }
+
+            // Fallback: direct audio (itag 140) — works for short clips but
+            // will 403 past ~10MB on longer tracks
             if let adaptiveFormats = streamingData["adaptiveFormats"] as? [[String: Any]] {
-                var bestUrl: String? = nil
-                var bestBitrate = 0
-
                 for format in adaptiveFormats {
-                    guard let mimeType = format["mimeType"] as? String,
-                        mimeType.hasPrefix("audio/") else { continue }
-                    guard let url = format["url"] as? String else { continue }
-
-                    let itag = format["itag"] as? Int ?? 0
-                    let bitrate = format["averageBitrate"] as? Int ?? 0
-
-                    if itag == 140 {
-                        bestUrl = url
-                        break
+                    if (format["mimeType"] as? String)?.hasPrefix("audio/") == true,
+                    let url = format["url"] as? String {
+                        completion(url, nil)
+                        return
                     }
-                    if bitrate > bestBitrate {
-                        bestUrl = url
-                        bestBitrate = bitrate
-                    }
-                }
-
-                if let url = bestUrl {
-                    completion(url, nil)
-                    return
                 }
             }
 
-            // Fallback: formats
-            if let formats = streamingData["formats"] as? [[String: Any]] {
-                var bestUrl: String? = nil
-                var bestBitrate = 0
+            completion(nil, "No hlsManifestUrl or audio format found")
+        }.resume()
+    }
 
-                for format in formats {
-                    guard let mimeType = format["mimeType"] as? String else { continue }
-                    guard let url = format["url"] as? String else { continue }
-
-                    let itag = format["itag"] as? Int ?? 0
-                    let bitrate = format["averageBitrate"] as? Int ?? 0
-
-                    if itag == 140 {
-                        bestUrl = url
-                        break
-                    }
-                    if mimeType.contains("audio") && bitrate > bestBitrate {
-                        bestUrl = url
-                        bestBitrate = bitrate
-                    }
-                }
-
-                if let url = bestUrl {
-                    completion(url, nil)
-                    return
-                }
-            }
-
-            completion(nil, "No usable audio format found")
-        }
-
-        task.resume()
+    /// Generate a valid-enough visitorData token (random protobuf-like string)
+    private func generateVisitorData() -> String {
+        let chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+        return String((0..<11).map { _ in chars.randomElement()! })
     }
 }

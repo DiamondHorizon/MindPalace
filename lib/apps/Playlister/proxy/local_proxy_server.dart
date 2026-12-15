@@ -75,6 +75,14 @@ class LocalProxyServer {
   }
 
   Future<void> _handleStream(HttpRequest request, String videoId) async {
+    if (Platform.isIOS) {
+      // iOS opens HLS URLs directly; proxy is unused
+      request.response
+        ..statusCode = 410
+        ..write('Use direct HLS URL on iOS')
+        ..close();
+      return;
+    }
     DebugLog().log('PROXY: >>> Stream request received for $videoId');
 
     final rangeHeader = request.headers.value(HttpHeaders.rangeHeader);
@@ -268,6 +276,12 @@ class LocalProxyServer {
   bool isCached(String videoId) {
     final c = _cache[videoId];
     return c != null && c._isValid;
+  }
+
+  /// Return the cached stream URL directly (for iOS HLS playback without proxying).
+  String? getCachedUrl(String videoId) {
+    final c = _cache[videoId];
+    return (c != null && c._isValid) ? c.url : null;
   }
 }
 

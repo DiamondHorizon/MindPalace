@@ -13,6 +13,13 @@ class AudioPlayerService {
     await ProxyManager().server.prefetch(videoId);
   }
 
+  Future<String> getDirectStreamUrl(String videoId) async {
+    await ProxyManager().server.prefetch(videoId);
+    final url = ProxyManager().server.getCachedUrl(videoId);
+    if (url == null) throw Exception('Failed to resolve stream for $videoId');
+    return url;
+  }
+
   /// Check if the URL is already cached (fast path, no network).
   bool isCached(String videoId) => ProxyManager().server.isCached(videoId);
 
