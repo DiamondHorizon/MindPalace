@@ -90,8 +90,14 @@ class LocalProxyServer {
       }
 
       final client = HttpClient();
-      client.userAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
-          'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36';
+      if (Platform.isIOS) {
+        // Must match the ANDROID client used to generate the URL
+        client.userAgent = 'com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip';
+      } else {
+        // Windows: yt-dlp handles this, browser UA is fine
+        client.userAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
+            'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36';
+      }
       final upstreamReq = await client.getUrl(Uri.parse(upstreamUrl));
 
       if (rangeHeader != null) {
