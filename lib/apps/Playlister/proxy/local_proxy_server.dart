@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:mindpalace/core/debug_log.dart';
 import 'ios_extractor.dart';
-import '../../../core/debug_log.dart';
 
 class LocalProxyServer {
   HttpServer? _server;
@@ -17,6 +17,8 @@ class LocalProxyServer {
   // Cache: videoId → (url, resolvedAt)
   final Map<String, _CachedStream> _cache = {};
   static const Duration _cacheTTL = Duration(minutes: 30);
+
+  // Deadlock-free serialization queue
   Future<void> _lockQueue = Future.value();
 
   LocalProxyServer({int port = 0}) : _port = port;
@@ -37,9 +39,7 @@ class LocalProxyServer {
             ..statusCode = 500
             ..write('Internal proxy error')
             ..close();
-        } catch (_) {
-          // Response was already closed (client disconnected) — ignore
-        }
+        } catch (_) {}
       }
     });
   }
@@ -82,6 +82,7 @@ class LocalProxyServer {
     for (int attempt = 0; attempt < 2; attempt++) {
       final upstreamUrl = await _resolveStreamUrl(videoId);
       if (upstreamUrl == null) {
+        DebugLog().log('PROXY: >>> Failed to resolve for $videoId');
         request.response
           ..statusCode = 502
           ..write('Failed to resolve stream for $videoId')
@@ -89,28 +90,29 @@ class LocalProxyServer {
         return;
       }
 
+      DebugLog().log('PROXY: >>> Upstream URL: ${upstreamUrl.substring(0, upstreamUrl.length > 80 ? 80 : upstreamUrl.length)}...');
+
       final client = HttpClient();
-      if (Platform.isIOS) {
-        // Must match the ANDROID client used to generate the URL
-        client.userAgent = 'com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip';
-      } else {
-        // Windows: yt-dlp handles this, browser UA is fine
-        client.userAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
-            'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36';
-      }
       final upstreamReq = await client.getUrl(Uri.parse(upstreamUrl));
 
       if (rangeHeader != null) {
         upstreamReq.headers.set(HttpHeaders.rangeHeader, rangeHeader);
       }
-      upstreamReq.headers.set('Referer', 'https://www.youtube.com/');
-      upstreamReq.headers.set('Origin', 'https://www.youtube.com');
+
+      // Platform-aware headers (must match the client that generated the URL)
+      if (Platform.isIOS) {
+        upstreamReq.headers.set('User-Agent', 'com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip');
+        upstreamReq.headers.set('Referer', 'https://www.youtube.com/');
+      } else {
+        upstreamReq.headers.set('User-Agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36');
+        upstreamReq.headers.set('Referer', 'https://www.youtube.com/');
+        upstreamReq.headers.set('Origin', 'https://www.youtube.com');
+      }
 
       final upstreamRes = await upstreamReq.close();
       DebugLog().log('PROXY: >>> Upstream status: ${upstreamRes.statusCode}');
 
       if (upstreamRes.statusCode == 403 || upstreamRes.statusCode == 410) {
-        // URL expired — invalidate cache and retry with a fresh URL
         DebugLog().log('PROXY: >>> Got ${upstreamRes.statusCode}, re-resolving...');
         client.close(force: true);
         await upstreamRes.drain();
@@ -162,18 +164,22 @@ class LocalProxyServer {
     }
   }
 
+  /// Resolve (and cache) the CDN stream URL for a video.
+  /// Rate-limited: at most one fetch per [_minGapBetweenFetches].
   Future<String?> _resolveStreamUrl(String videoId) async {
+    // Check cache first
     final cached = _cache[videoId];
     if (cached != null && cached._isValid) {
       return cached.url;
     }
 
+    // Chain onto the previous operation (deadlock-free queue)
     final prev = _lockQueue;
     final completer = Completer<void>();
     _lockQueue = completer.future;
     await prev;
 
-    // Re-check after acquiring the lock (another caller may have resolved it while we waited)
+    // Re-check after acquiring the lock (another caller may have resolved it)
     final cachedAfterWait = _cache[videoId];
     if (cachedAfterWait != null && cachedAfterWait._isValid) {
       completer.complete();
@@ -189,9 +195,9 @@ class LocalProxyServer {
       }
       _lastFetchAt = DateTime.now();
 
-      final url = await _extractUrlWithYtDlp(videoId);
+      final url = await _extractUrl(videoId);
       if (url == null || url.isEmpty) {
-        DebugLog().log('PROXY: yt-dlp returned no URL for $videoId');
+        DebugLog().log('PROXY: No URL returned for $videoId');
         return null;
       }
 
@@ -210,7 +216,7 @@ class LocalProxyServer {
     }
   }
 
-  Future<String?> _extractUrlWithYtDlp(String videoId) async {
+  Future<String?> _extractUrl(String videoId) async {
     if (Platform.isWindows) {
       return _extractUrlWindows(videoId);
     } else {
@@ -230,7 +236,7 @@ class LocalProxyServer {
       _ytDlpPath!,
       [
         '-f', 'bestaudio',
-        '-g',                          // --get-url: print the URL and exit
+        '-g',
         '--no-playlist',
         '--socket-timeout', '10',
         url,
@@ -244,14 +250,12 @@ class LocalProxyServer {
     }
 
     final stdout = result.stdout.toString().trim();
-    // yt-dlp -g prints one URL per line; take the last one (bestaudio)
     final lines = stdout.split('\n').where((l) => l.trim().isNotEmpty).toList();
     if (lines.isEmpty) return null;
     return lines.last;
   }
 
   Future<String?> _extractUrlIos(String videoId) async {
-    // Calls the native Swift plugin (see Step 3)
     try {
       final result = await _iosExtractor.extractAudioUrl(videoId);
       return result;
