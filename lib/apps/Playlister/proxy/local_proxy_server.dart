@@ -9,6 +9,8 @@ class LocalProxyServer {
   String? _ytDlpPath;
   void setYtDlpPath(String path) => _ytDlpPath = path;
   final IosStreamExtractor _iosExtractor = IosStreamExtractor();
+  final Map<String, String> _manifestCache = {};
+  final Map<String, String> _subPlaylistCache = {};
 
   // Rate limiting: minimum gap between manifest fetches
   static const Duration _minGapBetweenFetches = Duration(seconds: 3);
@@ -74,8 +76,96 @@ class LocalProxyServer {
 
   /// Pre-resolve a stream URL in the background (called during prefetch).
   Future<void> prefetch(String videoId) async {
-    if (_cache.containsKey(videoId) && _cache[videoId]!._isValid) return;
+    if (_cache.containsKey(videoId) && _cache[videoId]!._isValid) {
+      // Already resolved — but maybe not pre-fetched
+      if (!_manifestCache.containsKey(videoId)) {
+        await _prefetchManifest(videoId);
+      }
+      return;
+    }
     await _resolveStreamUrl(videoId);
+    if (_cache.containsKey(videoId) && _cache[videoId]!._isValid) {
+      await _prefetchManifest(videoId);
+    }
+  }
+
+  Future<void> _prefetchManifest(String videoId) async {
+    final url = _cache[videoId]?.url;
+    if (url == null) return;
+    if (!url.contains('.m3u8') && !url.contains('/hls/')) return;
+
+    try {
+      final client = HttpClient();
+      final req = await client.getUrl(Uri.parse(url));
+      req.headers.set('User-Agent',
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15');
+      final res = await req.close();
+
+      if (res.statusCode != 200) {
+        client.close(force: true);
+        return;
+      }
+
+      final manifest = await res.transform(const SystemEncoding().decoder).join();
+      client.close(force: true);
+
+      // Rewrite and cache
+      final baseUri = Uri.parse(url);
+      final lines = manifest.split('\n');
+      final rewritten = lines.map((line) {
+        final trimmed = line.trim();
+        if (trimmed.isEmpty || trimmed.startsWith('#')) return line;
+        final resolved = baseUri.resolve(trimmed);
+        final encoded = Uri.encodeComponent(resolved.toString());
+        return '/proxy_url/$encoded';
+      }).join('\n');
+
+      _manifestCache[videoId] = rewritten;
+
+      // Also pre-fetch sub-playlists (the #EXT-X-STREAM-INF targets)
+      for (final line in lines) {
+        final trimmed = line.trim();
+        if (trimmed.isEmpty || trimmed.startsWith('#')) continue;
+        final resolved = baseUri.resolve(trimmed);
+        if (!_subPlaylistCache.containsKey(resolved.toString())) {
+          _prefetchSubPlaylist(resolved.toString());
+        }
+      }
+
+      DebugLog().log('PROXY: Pre-fetched manifest for $videoId');
+    } catch (e) {
+      DebugLog().log('PROXY: Prefetch manifest failed for $videoId: $e');
+    }
+  }
+
+  Future<void> _prefetchSubPlaylist(String url) async {
+    try {
+      final client = HttpClient();
+      final req = await client.getUrl(Uri.parse(url));
+      req.headers.set('User-Agent',
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15');
+      final res = await req.close();
+
+      if (res.statusCode != 200) {
+        client.close(force: true);
+        return;
+      }
+
+      final body = await res.transform(const SystemEncoding().decoder).join();
+      client.close(force: true);
+
+      final baseUri = Uri.parse(url);
+      final lines = body.split('\n');
+      final rewritten = lines.map((line) {
+        final trimmed = line.trim();
+        if (trimmed.isEmpty || trimmed.startsWith('#')) return line;
+        final resolved = baseUri.resolve(trimmed);
+        final encoded = Uri.encodeComponent(resolved.toString());
+        return '/proxy_url/$encoded';
+      }).join('\n');
+
+      _subPlaylistCache[url] = rewritten;
+    } catch (_) {}
   }
 
   Future<void> _handleStream(HttpRequest request, String videoId) async {
@@ -100,6 +190,16 @@ class LocalProxyServer {
   }
 
   Future<void> _proxyHls(HttpRequest request, String videoId, String manifestUrl) async {
+    // Serve cached manifest instantly
+    if (_manifestCache.containsKey(videoId)) {
+      request.response
+        ..statusCode = 200
+        ..headers.contentType = ContentType('application', 'vnd.apple.mpegurl')
+        ..write(_manifestCache[videoId]!)
+        ..close();
+      return;
+    }
+
     final client = HttpClient();
     final req = await client.getUrl(Uri.parse(manifestUrl));
     req.headers.set('User-Agent',
@@ -134,10 +234,21 @@ class LocalProxyServer {
       ..headers.contentType = ContentType('application', 'vnd.apple.mpegurl')
       ..write(rewritten)
       ..close();
+    _manifestCache[videoId] = rewritten;
   }
 
   /// Generic URL proxy — handles both sub-playlists and segments.
   Future<void> _proxyUrl(HttpRequest request, String url) async {
+    // Serve cached sub-playlist instantly
+    if (_subPlaylistCache.containsKey(url)) {
+      request.response
+        ..statusCode = 200
+        ..headers.contentType = ContentType('application', 'vnd.apple.mpegurl')
+        ..write(_subPlaylistCache[url]!)
+        ..close();
+      return;
+    }
+
     final client = HttpClient();
     final req = await client.getUrl(Uri.parse(url));
     req.headers.set('User-Agent',
@@ -165,6 +276,8 @@ class LocalProxyServer {
         final encoded = Uri.encodeComponent(resolved.toString());
         return '/proxy_url/$encoded';
       }).join('\n');
+
+      _subPlaylistCache[url] = rewritten;
 
       request.response
         ..statusCode = 200
