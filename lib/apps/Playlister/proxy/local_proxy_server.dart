@@ -101,7 +101,7 @@ class LocalProxyServer {
 
       // Platform-aware headers (must match the client that generated the URL)
       if (Platform.isIOS) {
-        upstreamReq.headers.set('User-Agent', 'com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip');
+        upstreamReq.headers.set('User-Agent', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15');
         upstreamReq.headers.set('Referer', 'https://www.youtube.com/');
       } else {
         upstreamReq.headers.set('User-Agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36');

@@ -37,11 +37,8 @@ public class YoutubeStreamExtractor: NSObject, FlutterPlugin {
         let body: [String: Any] = [
             "context": [
                 "client": [
-                    "clientName": "ANDROID",
-                    "clientVersion": "20.10.38",
-                    "androidSdkVersion": 34,
-                    "hl": "en",
-                    "gl": "US"
+                    "clientName": "VISIONOS",
+                    "clientVersion": "1.0.0",
                 ]
             ],
             "videoId": videoId,
@@ -52,7 +49,7 @@ public class YoutubeStreamExtractor: NSObject, FlutterPlugin {
         var request = URLRequest(url: innertubeUrl)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("com.google.android.youtube/20.10.38", forHTTPHeaderField: "User-Agent")
+        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15", forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 15
 
         do {
