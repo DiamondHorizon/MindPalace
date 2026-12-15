@@ -48,6 +48,7 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
       native.setProperty('vid', 'no');
       native.setProperty('demuxer-lavf-probesize', '32768');
       native.setProperty('demuxer-lavf-analyzeduration', '0.5');
+      native.setProperty('demuxer-readahead-secs', '2');
       native.setProperty('cache', 'yes');
       native.setProperty('cache-secs', '300');
     }

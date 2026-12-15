@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:mindpalace/core/debug_log.dart';
 import 'ios_extractor.dart';
 
@@ -11,6 +12,7 @@ class LocalProxyServer {
   final IosStreamExtractor _iosExtractor = IosStreamExtractor();
   final Map<String, String> _manifestCache = {};
   final Map<String, String> _subPlaylistCache = {};
+  final Map<String, Uint8List> _segmentCache = {};
 
   // Rate limiting: minimum gap between manifest fetches
   static const Duration _minGapBetweenFetches = Duration(seconds: 3);
@@ -77,7 +79,6 @@ class LocalProxyServer {
   /// Pre-resolve a stream URL in the background (called during prefetch).
   Future<void> prefetch(String videoId) async {
     if (_cache.containsKey(videoId) && _cache[videoId]!._isValid) {
-      // Already resolved — but maybe not pre-fetched
       if (!_manifestCache.containsKey(videoId)) {
         await _prefetchManifest(videoId);
       }
@@ -109,7 +110,6 @@ class LocalProxyServer {
       final manifest = await res.transform(const SystemEncoding().decoder).join();
       client.close(force: true);
 
-      // Rewrite and cache
       final baseUri = Uri.parse(url);
       final lines = manifest.split('\n');
       final rewritten = lines.map((line) {
@@ -122,13 +122,13 @@ class LocalProxyServer {
 
       _manifestCache[videoId] = rewritten;
 
-      // Also pre-fetch sub-playlists (the #EXT-X-STREAM-INF targets)
+      // Await sub-playlist prefetches so they're ready before playback starts
       for (final line in lines) {
         final trimmed = line.trim();
         if (trimmed.isEmpty || trimmed.startsWith('#')) continue;
         final resolved = baseUri.resolve(trimmed);
         if (!_subPlaylistCache.containsKey(resolved.toString())) {
-          _prefetchSubPlaylist(resolved.toString());
+          await _prefetchSubPlaylist(resolved.toString());
         }
       }
 
@@ -165,6 +165,32 @@ class LocalProxyServer {
       }).join('\n');
 
       _subPlaylistCache[url] = rewritten;
+
+      // Pre-fetch the first segment so libmpv gets it instantly
+      final segmentUrls = lines
+          .where((l) => l.trim().isNotEmpty && !l.trim().startsWith('#'))
+          .map((l) => baseUri.resolve(l.trim()).toString())
+          .toList();
+      if (segmentUrls.isNotEmpty) {
+        await _prefetchFirstSegment(segmentUrls.first);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _prefetchFirstSegment(String segmentUrl) async {
+    try {
+      final client = HttpClient();
+      final req = await client.getUrl(Uri.parse(segmentUrl));
+      req.headers.set('User-Agent',
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15');
+      final res = await req.close();
+      if (res.statusCode != 200) {
+        client.close(force: true);
+        return;
+      }
+      final bytes = await res.fold<BytesBuilder>(BytesBuilder(), (b, c) => b..add(c));
+      client.close(force: true);
+      _segmentCache[segmentUrl] = bytes.toBytes();
     } catch (_) {}
   }
 
@@ -180,17 +206,14 @@ class LocalProxyServer {
       return;
     }
 
-    // If it's an HLS manifest, proxy the playlist + segments
     if (upstreamUrl.contains('.m3u8') || upstreamUrl.contains('/hls/')) {
       await _proxyHls(request, videoId, upstreamUrl);
     } else {
-      // Direct audio (Windows yt-dlp path)
       await _proxyDirect(request, videoId, upstreamUrl);
     }
   }
 
   Future<void> _proxyHls(HttpRequest request, String videoId, String manifestUrl) async {
-    // Serve cached manifest instantly
     if (_manifestCache.containsKey(videoId)) {
       request.response
         ..statusCode = 200
@@ -218,7 +241,6 @@ class LocalProxyServer {
     final manifest = await res.transform(const SystemEncoding().decoder).join();
     client.close(force: true);
 
-    // Rewrite: any non-comment, non-empty line is a URL (segment or sub-playlist)
     final lines = manifest.split('\n');
     final baseUri = Uri.parse(manifestUrl);
     final rewritten = lines.map((line) {
@@ -249,6 +271,17 @@ class LocalProxyServer {
       return;
     }
 
+    // Serve cached first segment instantly
+    if (_segmentCache.containsKey(url)) {
+      request.response
+        ..statusCode = 200
+        ..headers.contentType = ContentType('video', 'mp2t')
+        ..headers.contentLength = _segmentCache[url]!.length
+        ..add(_segmentCache[url]!)
+        ..close();
+      return;
+    }
+
     final client = HttpClient();
     final req = await client.getUrl(Uri.parse(url));
     req.headers.set('User-Agent',
@@ -261,7 +294,6 @@ class LocalProxyServer {
 
     final res = await req.close();
 
-    // If it's a playlist, rewrite it recursively
     final contentType = res.headers.contentType?.mimeType ?? '';
     if (contentType.contains('mpegurl') || url.endsWith('.m3u8') || url.contains('/hls/')) {
       final body = await res.transform(const SystemEncoding().decoder).join();
@@ -323,7 +355,6 @@ class LocalProxyServer {
         upstreamReq.headers.set(HttpHeaders.rangeHeader, rangeHeader);
       }
 
-      // Platform-aware headers (must match the client that generated the URL)
       if (Platform.isIOS) {
         upstreamReq.headers.set('User-Agent', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15');
         upstreamReq.headers.set('Referer', 'https://www.youtube.com/');
@@ -344,7 +375,6 @@ class LocalProxyServer {
         continue;
       }
 
-      // Success — forward the stream
       request.response.statusCode = upstreamRes.statusCode;
       _forwardHeaders(upstreamRes, request.response);
 
@@ -361,7 +391,6 @@ class LocalProxyServer {
       return;
     }
 
-    // Both attempts failed
     request.response
       ..statusCode = 502
       ..write('Stream unavailable')
@@ -389,21 +418,17 @@ class LocalProxyServer {
   }
 
   /// Resolve (and cache) the CDN stream URL for a video.
-  /// Rate-limited: at most one fetch per [_minGapBetweenFetches].
   Future<String?> _resolveStreamUrl(String videoId) async {
-    // Check cache first
     final cached = _cache[videoId];
     if (cached != null && cached._isValid) {
       return cached.url;
     }
 
-    // Chain onto the previous operation (deadlock-free queue)
     final prev = _lockQueue;
     final completer = Completer<void>();
     _lockQueue = completer.future;
     await prev;
 
-    // Re-check after acquiring the lock (another caller may have resolved it)
     final cachedAfterWait = _cache[videoId];
     if (cachedAfterWait != null && cachedAfterWait._isValid) {
       completer.complete();
@@ -411,7 +436,6 @@ class LocalProxyServer {
     }
 
     try {
-      // Enforce minimum gap
       final now = DateTime.now();
       final elapsed = now.difference(_lastFetchAt);
       if (elapsed < _minGapBetweenFetches) {
@@ -494,7 +518,6 @@ class LocalProxyServer {
     return c != null && c._isValid;
   }
 
-  /// Return the cached stream URL directly (for iOS HLS playback without proxying).
   String? getCachedUrl(String videoId) {
     final c = _cache[videoId];
     return (c != null && c._isValid) ? c.url : null;
