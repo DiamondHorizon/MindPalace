@@ -101,8 +101,7 @@ public class YoutubeStreamExtractor: NSObject, FlutterPlugin {
 
             // Look for VISITOR_DATA in ytcfg: var ytcfg = { ... "VISITOR_DATA" : "Cg..." }
             // Pattern: "VISITOR_DATA" : "Cg..."  or  "visitorData":"Cg..."
-            if let match = html.firstMatch(of: #""VISITOR_DATA"\s*:\s*"([^"]+)"#"),
-            let visitorData = match, !visitorData.isEmpty {
+            if let visitorData = html.firstMatch(of: #""VISITOR_DATA"\s*:\s*"([^"]+)"#), !visitorData.isEmpty {
                 self.log("[YT] visitorData (ytcfg): \(visitorData.prefix(8))... (len \(visitorData.count))")
                 Self.cachedVisitorData = visitorData
                 completion(visitorData)
@@ -110,8 +109,7 @@ public class YoutubeStreamExtractor: NSObject, FlutterPlugin {
             }
 
             // Alternative: from INNERTUBE_CONTEXT
-            if let match = html.firstMatch(of: #""visitorData"\s*:\s*"([^"]+)"#),
-            let visitorData = match, !visitorData.isEmpty {
+            if let visitorData = html.firstMatch(of: #""visitorData"\s*:\s*"([^"]+)"#), !visitorData.isEmpty {
                 self.log("[YT] visitorData (INNERTUBE_CONTEXT): \(visitorData.prefix(8))... (len \(visitorData.count))")
                 Self.cachedVisitorData = visitorData
                 completion(visitorData)
