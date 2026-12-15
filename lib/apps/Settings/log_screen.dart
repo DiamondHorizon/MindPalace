@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:mindpalace/core/debug_log.dart';
+import 'package:flutter/services.dart';
 
 class LogScreen extends StatefulWidget {
   const LogScreen({super.key});
@@ -54,6 +55,17 @@ class _LogScreenState extends State<LogScreen> {
         ),
         title: const Text('Debug Logs', style: TextStyle(color: Colors.white)),
         actions: [
+          IconButton(
+            icon: const Icon(Icons.copy, color: Colors.white54),
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: _lines.join('\n')));
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Logs copied'), duration: Duration(seconds: 1)),
+                );
+              }
+            },
+          ),
           IconButton(
             icon: const Icon(Icons.delete_outline, color: Colors.white54),
             onPressed: () {

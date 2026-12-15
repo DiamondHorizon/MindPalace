@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hive_ce/hive.dart';
@@ -147,15 +146,7 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
       await AudioPlayerService().prefetchVideo(videoId);
       if (_loadGeneration != expectedGen) return;
 
-      final String streamUrl;
-      if (Platform.isIOS) {
-        // iOS: get the direct HLS m3u8 URL (no proxy needed)
-        streamUrl = await AudioPlayerService().getDirectStreamUrl(videoId);
-      } else {
-        // Windows: use the local proxy (yt-dlp)
-        streamUrl = AudioPlayerService().getStreamUrl(videoId);
-      }
-
+      final streamUrl = AudioPlayerService().getStreamUrl(videoId);
       DebugLog().log('LOAD_VIDEO: Opening $streamUrl');
       await _player.open(Media(streamUrl), play: true);
       DebugLog().log('LOAD_VIDEO: Opened successfully');

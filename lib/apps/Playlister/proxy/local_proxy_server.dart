@@ -55,6 +55,10 @@ class LocalProxyServer {
     if (path.startsWith('/stream/')) {
       final videoId = path.substring('/stream/'.length);
       await _handleStream(request, videoId);
+    } else if (path.startsWith('/proxy_url/')) {
+      final encodedUrl = path.substring('/proxy_url/'.length);
+      final url = Uri.decodeComponent(encodedUrl);
+      await _proxyUrl(request, url);
     } else if (path == '/health') {
       request.response
         ..statusCode = 200
@@ -75,22 +79,121 @@ class LocalProxyServer {
   }
 
   Future<void> _handleStream(HttpRequest request, String videoId) async {
-    if (Platform.isIOS) {
-      // iOS opens HLS URLs directly; proxy is unused
+    DebugLog().log('PROXY: >>> Stream request received for $videoId');
+
+    final upstreamUrl = await _resolveStreamUrl(videoId);
+    if (upstreamUrl == null) {
       request.response
-        ..statusCode = 410
-        ..write('Use direct HLS URL on iOS')
+        ..statusCode = 502
+        ..write('Failed to resolve stream for $videoId')
         ..close();
       return;
     }
-    DebugLog().log('PROXY: >>> Stream request received for $videoId');
 
+    // If it's an HLS manifest, proxy the playlist + segments
+    if (upstreamUrl.contains('.m3u8') || upstreamUrl.contains('/hls/')) {
+      await _proxyHls(request, videoId, upstreamUrl);
+    } else {
+      // Direct audio (Windows yt-dlp path)
+      await _proxyDirect(request, videoId, upstreamUrl);
+    }
+  }
+
+  Future<void> _proxyHls(HttpRequest request, String videoId, String manifestUrl) async {
+    final client = HttpClient();
+    final req = await client.getUrl(Uri.parse(manifestUrl));
+    req.headers.set('User-Agent',
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15');
+    final res = await req.close();
+
+    if (res.statusCode != 200) {
+      client.close(force: true);
+      request.response
+        ..statusCode = 502
+        ..write('HLS manifest fetch failed: ${res.statusCode}')
+        ..close();
+      return;
+    }
+
+    final manifest = await res.transform(const SystemEncoding().decoder).join();
+    client.close(force: true);
+
+    // Rewrite: any non-comment, non-empty line is a URL (segment or sub-playlist)
+    final lines = manifest.split('\n');
+    final baseUri = Uri.parse(manifestUrl);
+    final rewritten = lines.map((line) {
+      final trimmed = line.trim();
+      if (trimmed.isEmpty || trimmed.startsWith('#')) return line;
+      final resolved = baseUri.resolve(trimmed);
+      final encoded = Uri.encodeComponent(resolved.toString());
+      return '/proxy_url/$encoded';
+    }).join('\n');
+
+    request.response
+      ..statusCode = 200
+      ..headers.contentType = ContentType('application', 'vnd.apple.mpegurl')
+      ..write(rewritten)
+      ..close();
+  }
+
+  /// Generic URL proxy — handles both sub-playlists and segments.
+  Future<void> _proxyUrl(HttpRequest request, String url) async {
+    final client = HttpClient();
+    final req = await client.getUrl(Uri.parse(url));
+    req.headers.set('User-Agent',
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15');
+
+    final range = request.headers.value(HttpHeaders.rangeHeader);
+    if (range != null) {
+      req.headers.set(HttpHeaders.rangeHeader, range);
+    }
+
+    final res = await req.close();
+
+    // If it's a playlist, rewrite it recursively
+    final contentType = res.headers.contentType?.mimeType ?? '';
+    if (contentType.contains('mpegurl') || url.endsWith('.m3u8') || url.contains('/hls/')) {
+      final body = await res.transform(const SystemEncoding().decoder).join();
+      client.close(force: true);
+
+      final baseUri = Uri.parse(url);
+      final lines = body.split('\n');
+      final rewritten = lines.map((line) {
+        final trimmed = line.trim();
+        if (trimmed.isEmpty || trimmed.startsWith('#')) return line;
+        final resolved = baseUri.resolve(trimmed);
+        final encoded = Uri.encodeComponent(resolved.toString());
+        return '/proxy_url/$encoded';
+      }).join('\n');
+
+      request.response
+        ..statusCode = 200
+        ..headers.contentType = ContentType('application', 'vnd.apple.mpegurl')
+        ..write(rewritten)
+        ..close();
+      return;
+    }
+
+    // It's a segment — stream it back
+    request.response
+      ..statusCode = res.statusCode
+      ..headers.contentType = ContentType('video', 'mp2t');
+
+    try {
+      await request.response.addStream(res);
+      await request.response.flush();
+    } catch (_) {} finally {
+      client.close(force: true);
+      await request.response.close();
+    }
+  }
+
+  Future<void> _proxyDirect(HttpRequest request, String videoId, String firstUrl) async {
     final rangeHeader = request.headers.value(HttpHeaders.rangeHeader);
 
     for (int attempt = 0; attempt < 2; attempt++) {
-      final upstreamUrl = await _resolveStreamUrl(videoId);
+      final upstreamUrl = (attempt == 0) ? firstUrl : await _resolveStreamUrl(videoId);
       if (upstreamUrl == null) {
-        DebugLog().log('PROXY: >>> Failed to resolve for $videoId');
         request.response
           ..statusCode = 502
           ..write('Failed to resolve stream for $videoId')
