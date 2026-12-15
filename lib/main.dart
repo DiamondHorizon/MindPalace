@@ -4,6 +4,7 @@ import 'package:audio_session/audio_session.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:flutter/services.dart';
 
 import 'apps/Waypoint/services/waypoint_watch_service.dart';
 import 'apps/Hub/screens/app_hub_screen.dart';
@@ -18,6 +19,7 @@ AudioHandler? audioHandler;
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   DebugLog();
+  setupYtLogChannel();
   await WaypointWatchService.instance.ensureInitialized();
 
   // Start the local proxy first
@@ -103,4 +105,13 @@ void main() async {
       },
     ),
   );
+}
+
+void setupYtLogChannel() {
+  const channel = MethodChannel('com.mindpalace/youtube_log');
+  channel.setMethodCallHandler((call) async {
+    if (call.method == 'log') {
+      DebugLog().log(call.arguments as String);
+    }
+  });
 }
