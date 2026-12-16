@@ -82,13 +82,25 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
     _player.stream.position.listen((position) {
       currentPosition = position;
       if (_player.state.duration > Duration.zero) {
-        currentDuration = _player.state.duration;
+        if (currentDuration != _player.state.duration) {
+          currentDuration = _player.state.duration;
+          _audioHandler?.updateDuration(currentDuration);  // ← add this
+        }
       }
       final int sec = position.inSeconds;
       if (currentPlaylistKey != null && sec > 0 && (sec - _lastSavedSecond).abs() >= 3) {
         _lastSavedSecond = sec;
         _writeProgressToHive(sec);
       }
+
+      // Send position to lock screen every ~1s
+      if (sec % 1 == 0 && _audioHandler != null) {
+        _audioHandler!.syncPlaybackState(
+          isPlaying: isPlaying,
+          position: currentPosition,
+        );
+      }
+
       notifyListeners();
     });
 

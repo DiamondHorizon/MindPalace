@@ -95,4 +95,11 @@ class MusicAudioHandler extends BaseAudioHandler with SeekHandler {
     onStop?.call();
     await super.stop();
   }
+
+  void updateDuration(Duration duration) {
+    final item = mediaItem.value;
+    if (item != null && item.duration != duration) {
+      mediaItem.add(item.copyWith(duration: duration));
+    }
+  }
 }

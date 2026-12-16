@@ -188,6 +188,15 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       fallbackThumbnail: widget.initialThumbnailUrl,
     );
 
+    if (_isBlindMode) {
+      _manager.audioHandler?.syncNowPlaying(
+        id: videoId,
+        title: 'Name That Tune — Blind Mode',
+        artist: 'Hidden Artist',
+        thumbnailUrl: '',
+      );
+    }
+
     if (_loadGeneration != currentGen || !mounted) return;
 
     await _manager.setVolume(_volume);
@@ -219,6 +228,26 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       _isBlindMode = nextBlindState;
     });
     await _settingsBox?.put('blind_mode', nextBlindState);
+
+    // Update lock screen
+    final tracks = _manager.currentPlaylistTracks.isNotEmpty
+        ? _manager.currentPlaylistTracks
+        : widget.playlistTracks;
+    final activeIndex = _manager.currentIndex;
+    final Map? track = (tracks.isNotEmpty && activeIndex >= 0 && activeIndex < tracks.length)
+        ? tracks[activeIndex] as Map? : null;
+
+    final String realTitle = track?['title'] as String? ?? _manager.currentSongTitle ?? '';
+    final String realArtist = track?['artist'] as String? ?? _manager.currentArtistName ?? '';
+    final String thumbUrl = track?['thumbnailUrl'] as String? ?? _manager.currentThumbnailUrl ?? '';
+    final String videoId = track?['id'] as String? ?? _manager.currentVideoId ?? '';
+
+    _manager.audioHandler?.syncNowPlaying(
+      id: videoId,
+      title: nextBlindState ? 'Name That Tune — Blind Mode' : realTitle,
+      artist: nextBlindState ? 'Hidden Artist' : realArtist,
+      thumbnailUrl: nextBlindState ? '' : thumbUrl,
+    );
   }
   
   void _copyYoutubeLink(String videoId) {
