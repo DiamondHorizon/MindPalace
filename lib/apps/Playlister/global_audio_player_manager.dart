@@ -36,6 +36,8 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
   bool _isLoopingPlaylist = true;
   bool get isLoopingPlaylist => _isLoopingPlaylist;
   bool _hasRetriedCurrentTrack = false;
+  bool _isBlindMode = false;
+  bool get isBlindMode => _isBlindMode;
 
   MusicAudioHandler? _audioHandler;
   MusicAudioHandler? get audioHandler => _audioHandler;
@@ -64,7 +66,7 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
         notifyListeners();
         _audioHandler?.syncPlaybackState(
           isPlaying: isPlaying,
-          position: currentPosition,
+          position: _isBlindMode ? Duration.zero : currentPosition,
         );
       }
     });
@@ -84,7 +86,9 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
       if (_player.state.duration > Duration.zero) {
         if (currentDuration != _player.state.duration) {
           currentDuration = _player.state.duration;
-          _audioHandler?.updateDuration(currentDuration);  // ← add this
+          if (!_isBlindMode) {
+            _audioHandler?.updateDuration(currentDuration);
+          }
         }
       }
       final int sec = position.inSeconds;
@@ -93,12 +97,14 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
         _writeProgressToHive(sec);
       }
 
-      // Send position to lock screen every ~1s
-      if (sec % 1 == 0 && _audioHandler != null) {
-        _audioHandler!.syncPlaybackState(
-          isPlaying: isPlaying,
-          position: currentPosition,
-        );
+      // Only send real position to lock screen when NOT in blind mode
+      if (!_isBlindMode) {
+        if (sec % 1 == 0 && _audioHandler != null) {
+          _audioHandler!.syncPlaybackState(
+            isPlaying: isPlaying,
+            position: currentPosition,
+          );
+        }
       }
 
       notifyListeners();
@@ -233,7 +239,7 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
     notifyListeners();
     _audioHandler?.syncPlaybackState(
       isPlaying: false,
-      position: currentPosition,
+      position: _isBlindMode ? Duration.zero : currentPosition,
     );
   }
 
@@ -243,7 +249,7 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
     notifyListeners();
     _audioHandler?.syncPlaybackState(
       isPlaying: true,
-      position: currentPosition,
+      position: _isBlindMode ? Duration.zero : currentPosition,
     );
   }
 
@@ -272,6 +278,18 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
     await _player.setPlaylistMode(
       looping ? PlaylistMode.single : PlaylistMode.none,
     );
+  }
+
+  void setBlindMode(bool enabled) {
+    _isBlindMode = enabled;
+    if (enabled) {
+      // Reset lock screen to 0:00 / no duration
+      _audioHandler?.syncPlaybackState(
+        isPlaying: isPlaying,
+        position: Duration.zero,
+      );
+      _audioHandler?.updateDuration(Duration.zero);
+    }
   }
 
   bool get isLooping => _isLooping;
@@ -362,7 +380,7 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
     );
     _audioHandler?.syncPlaybackState(
       isPlaying: true,
-      position: currentPosition,
+      position: _isBlindMode ? Duration.zero : currentPosition,
       isLoading: true,
     );
 

@@ -138,6 +138,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         });
       }
 
+      _manager.setBlindMode(loadedBlindMode);
       await _manager.loadPlaylistLoopSetting();
       await _manager.setVolume(_volume);
       await _manager.setPlaybackRate(_playbackRate);
@@ -232,6 +233,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       _isBlindMode = nextBlindState;
     });
     await _settingsBox?.put('blind_mode', nextBlindState);
+
+    _manager.setBlindMode(nextBlindState);
 
     // Update lock screen
     final tracks = _manager.currentPlaylistTracks.isNotEmpty
