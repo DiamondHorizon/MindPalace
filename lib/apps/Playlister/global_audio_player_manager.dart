@@ -195,6 +195,14 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
       await AudioPlayerService().prefetchVideo(videoId);
       if (_loadGeneration != expectedGen) return;
 
+      // If the stream couldn't be resolved, skip this track
+      if (!AudioPlayerService().isCached(videoId)) {
+        DebugLog().log('LOAD_VIDEO: Stream unavailable for $videoId, skipping');
+        markTrackStarted(videoId);
+        _onTrackEnded();  // advance to next
+        return;
+      }
+
       final streamUrl = AudioPlayerService().getStreamUrl(videoId);
       DebugLog().log('LOAD_VIDEO: Opening $streamUrl');
       await _player.open(Media(streamUrl), play: true);
@@ -214,16 +222,6 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
       DebugLog().log("PLAYER_ERROR: Failed to load stream: $e");
       print(st);
       markTrackStarted(videoId);
-      if (_loadGeneration == expectedGen && currentVideoId == videoId) {
-        Future<void>.delayed(const Duration(seconds: 3), () {
-          if (_loadGeneration == expectedGen &&
-              currentVideoId == videoId &&
-              !_player.state.playing &&
-              !_isAdvancingTrack) {
-            _onTrackEnded();
-          }
-        });
-      }
     }
   }
 

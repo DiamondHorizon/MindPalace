@@ -199,7 +199,7 @@ class LocalProxyServer {
         return;
       }
       final builder = BytesBuilder();
-      await res.forEach(builder.add);
+      await res.forEach(builder.add);  // ← NOT fold
       client.close(force: true);
       _segmentCache[segmentUrl] = builder.toBytes();
     } catch (_) {}

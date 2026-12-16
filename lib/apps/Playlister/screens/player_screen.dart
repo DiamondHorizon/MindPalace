@@ -196,6 +196,10 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
         thumbnailUrl: '',
       );
     }
+    
+    if (_manager.currentDuration > Duration.zero) {
+      _manager.audioHandler?.updateDuration(_manager.currentDuration);
+    }
 
     if (_loadGeneration != currentGen || !mounted) return;
 
@@ -248,6 +252,10 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       artist: nextBlindState ? 'Hidden Artist' : realArtist,
       thumbnailUrl: nextBlindState ? '' : thumbUrl,
     );
+
+    if (_manager.currentDuration > Duration.zero) {
+      _manager.audioHandler?.updateDuration(_manager.currentDuration);
+    }
   }
   
   void _copyYoutubeLink(String videoId) {
