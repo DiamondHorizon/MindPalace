@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:media_kit/media_kit.dart';
 
 import 'audio_player_service.dart';
 import 'music_audio_handler.dart';
 import '../../core/debug_log.dart';
+import 'proxy/proxy_initializer.dart';
 
 class GlobalAudioPlayerManager extends ChangeNotifier {
   static final GlobalAudioPlayerManager _instance = GlobalAudioPlayerManager._internal();
@@ -35,9 +37,12 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
   bool _isAdvancingTrack = false;
   bool _isLoopingPlaylist = true;
   bool get isLoopingPlaylist => _isLoopingPlaylist;
-  bool _hasRetriedCurrentTrack = false;
   bool _isBlindMode = false;
   bool get isBlindMode => _isBlindMode;
+  bool _userPaused = false;
+  bool get isUserPaused => _userPaused;
+  bool _prefetchFullNextTrack = false;
+  bool get prefetchFullNextTrack => _prefetchFullNextTrack;
 
   MusicAudioHandler? _audioHandler;
   MusicAudioHandler? get audioHandler => _audioHandler;
@@ -61,14 +66,12 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
 
     _player.stream.playing.listen((playing) {
       DebugLog().log('PLAYER_STATE: playing=$playing');
-      if (isPlaying != playing) {
-        isPlaying = playing;
-        notifyListeners();
-        _audioHandler?.syncPlaybackState(
-          isPlaying: isPlaying,
-          position: _isBlindMode ? Duration.zero : currentPosition,
-        );
-      }
+      isPlaying = playing;
+      notifyListeners();
+      _audioHandler?.syncPlaybackState(
+        isPlaying: isPlaying,
+        position: _isBlindMode ? Duration.zero : currentPosition,
+      );
     });
 
     _player.stream.completed.listen((isCompleted) {
@@ -112,16 +115,6 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
 
     _player.stream.error.listen((error) {
       DebugLog().log('PLAYER_ERROR_STREAM: $error');
-      final activeId = currentVideoId;
-      if (!_hasRetriedCurrentTrack &&
-          activeId != null &&
-          activeId.isNotEmpty &&
-          currentPlaylistTracks.isNotEmpty) {
-        _hasRetriedCurrentTrack = true;
-        final resumeSec = currentPosition.inSeconds;
-        DebugLog().log('PLAYER_RETRY: Retrying $activeId from ${resumeSec}s after stream error');
-        unawaited(playTrackAt(currentIndex, startSeconds: resumeSec));
-      }
     });
   }
 
@@ -143,6 +136,7 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
       _advanceToTrack(0);
     } else {
       isPlaying = false;
+      _userPaused = true;
       currentPosition = Duration.zero;
       notifyListeners();
       _audioHandler?.syncPlaybackState(
@@ -201,17 +195,24 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
       await AudioPlayerService().prefetchVideo(videoId);
       if (_loadGeneration != expectedGen) return;
 
-      // If the stream couldn't be resolved, skip this track
+      if (!AudioPlayerService().isCached(videoId)) {
+        DebugLog().log('LOAD_VIDEO: Not cached yet for $videoId, retrying prefetch once...');
+        await Future.delayed(const Duration(milliseconds: 1200));
+        if (_loadGeneration != expectedGen) return;
+        await AudioPlayerService().prefetchVideo(videoId);
+        if (_loadGeneration != expectedGen) return;
+      }
+
       if (!AudioPlayerService().isCached(videoId)) {
         DebugLog().log('LOAD_VIDEO: Stream unavailable for $videoId, skipping');
         markTrackStarted(videoId);
-        _onTrackEnded();  // advance to next
+        _onTrackEnded();
         return;
       }
 
       final streamUrl = AudioPlayerService().getStreamUrl(videoId);
       DebugLog().log('LOAD_VIDEO: Opening $streamUrl');
-      await _player.open(Media(streamUrl), play: true);
+      await _player.open(Media(streamUrl), play: !_userPaused);   
       DebugLog().log('LOAD_VIDEO: Opened successfully');
       if (_loadGeneration != expectedGen) return;
 
@@ -233,6 +234,7 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
 
   Future<void> play() async => _player.play();
   Future<void> pause() async {
+    _userPaused = true;
     await _player.pause();
     isPlaying = false;
     await saveCurrentProgress();
@@ -244,6 +246,7 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
   }
 
   Future<void> resume() async {
+    _userPaused = false;
     await _player.play();
     isPlaying = true;
     notifyListeners();
@@ -254,10 +257,10 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
   }
 
   Future<void> togglePlayPause() async {
-    if (isPlaying) {
-      await pause();
-    } else {
+    if (_userPaused) {
       await resume();
+    } else {
+      await pause();
     }
   }
 
@@ -278,6 +281,16 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
     await _player.setPlaylistMode(
       looping ? PlaylistMode.single : PlaylistMode.none,
     );
+  }
+
+  void setPrefetchFullNextTrack(bool enabled) {
+    _prefetchFullNextTrack = enabled;
+    if (enabled) {
+      _prefetchFullNextTrackSegments();
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      notifyListeners();
+    });
   }
 
   void setBlindMode(bool enabled) {
@@ -332,7 +345,6 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
     String fallbackArtist = 'Unknown Artist',
     String fallbackThumbnail = '',
   }) async {
-    _hasRetriedCurrentTrack = false;
     _lastSavedSecond = startSeconds;
     pendingSeekSeconds = startSeconds > 0 ? startSeconds : null;
     final queue = tracks ?? currentPlaylistTracks;
@@ -356,7 +368,7 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
     currentSongTitle = title;
     currentArtistName = artist;
     currentThumbnailUrl = thumbUrl;
-    isPlaying = true;
+    isPlaying = !_userPaused;
     isTrackLoading = true;
     currentPosition = Duration(seconds: startSeconds);
 
@@ -379,7 +391,7 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
       thumbnailUrl: thumbUrl,
     );
     _audioHandler?.syncPlaybackState(
-      isPlaying: true,
+      isPlaying: !_userPaused,
       position: _isBlindMode ? Duration.zero : currentPosition,
       isLoading: true,
     );
@@ -406,7 +418,7 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
     }
   }
 
-  void _prefetchUpcomingTracks({int windowSize = 3}) {
+  void _prefetchUpcomingTracks({int windowSize = 4}) {
     if (currentPlaylistTracks.isEmpty) return;
     final audioService = AudioPlayerService();
 
@@ -416,8 +428,28 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
       final track = currentPlaylistTracks[targetIndex] as Map?;
       final nextVideoId = track?['id']?.toString() ?? '';
       if (nextVideoId.isEmpty || audioService.isCached(nextVideoId)) continue;
-      audioService.prefetchVideo(nextVideoId);
+      unawaited(audioService.prefetchVideo(nextVideoId));
     }
+
+    if (_prefetchFullNextTrack) {
+      _prefetchFullNextTrackSegments();
+    }
+  }
+
+  void _prefetchFullNextTrackSegments() {
+    if (currentPlaylistTracks.isEmpty) return;
+
+    int nextIndex = currentIndex + 1;
+    if (nextIndex >= currentPlaylistTracks.length) {
+      if (!_isLoopingPlaylist) return;
+      nextIndex = 0;
+    }
+
+    final track = currentPlaylistTracks[nextIndex] as Map?;
+    final nextVideoId = track?['id']?.toString() ?? '';
+    if (nextVideoId.isEmpty) return;
+
+    unawaited(ProxyManager().server.prefetchFullTrack(nextVideoId));
   }
 
   // ─── Progress persistence ─────────────────────────────────────────────

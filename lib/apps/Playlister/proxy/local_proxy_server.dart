@@ -15,6 +15,8 @@ class LocalProxyServer {
   final Map<String, Uint8List> _segmentCache = {};
   bool _isHandlingActiveStream = false;
   final Set<String> _prefetching = {};
+  static const int _maxSegmentsPerFullTrack = 60;
+  static const int _maxTotalCachedSegments = 120;
 
   // Rate limiting: minimum gap between manifest fetches
   static const Duration _minGapBetweenFetches = Duration(seconds: 3);
@@ -199,10 +201,65 @@ class LocalProxyServer {
         return;
       }
       final builder = BytesBuilder();
-      await res.forEach(builder.add);  // ← NOT fold
+      await res.forEach(builder.add);
       client.close(force: true);
       _segmentCache[segmentUrl] = builder.toBytes();
     } catch (_) {}
+  }
+
+  Future<void> prefetchFullTrack(String videoId) async {
+    if (_isHandlingActiveStream) return;
+
+    if (!_cache.containsKey(videoId) || !_cache[videoId]!._isValid) {
+      await _resolveStreamUrl(videoId);
+    }
+    final url = _cache[videoId]?.url;
+    if (url == null || (!url.contains('.m3u8') && !url.contains('/hls/'))) {
+      return;
+    }
+
+    try {
+      if (!_manifestCache.containsKey(videoId)) {
+        await _prefetchManifest(videoId);
+      }
+
+      final manifest = _manifestCache[videoId];
+      if (manifest == null) return;
+
+      final proxiedSubUrls = manifest
+          .split('\n')
+          .map((l) => l.trim())
+          .where((l) => l.startsWith('/proxy_url/'))
+          .map((l) => Uri.decodeComponent(l.substring('/proxy_url/'.length)))
+          .toList();
+
+      for (final subUrl in proxiedSubUrls) {
+        if (_isHandlingActiveStream) return;
+        final subPlaylist = _subPlaylistCache[subUrl];
+        if (subPlaylist == null) continue;
+
+        final segUrls = subPlaylist
+            .split('\n')
+            .map((l) => l.trim())
+            .where((l) => l.startsWith('/proxy_url/'))
+            .map((l) => Uri.decodeComponent(l.substring('/proxy_url/'.length)))
+            .take(_maxSegmentsPerFullTrack)
+            .toList();
+
+        for (final segUrl in segUrls) {
+          if (_isHandlingActiveStream) return;
+          if (_segmentCache.containsKey(segUrl)) continue;
+          _evictOldestSegmentsIfNeeded();
+          await _prefetchFirstSegment(segUrl);
+        }
+      }
+    } catch (_) {}
+  }
+
+  void _evictOldestSegmentsIfNeeded() {
+    while (_segmentCache.length >= _maxTotalCachedSegments && _segmentCache.isNotEmpty) {
+      _segmentCache.remove(_segmentCache.keys.first);
+    }
   }
 
   Future<void> _handleStream(HttpRequest request, String videoId) async {
