@@ -32,6 +32,10 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
   int? pendingSeekSeconds;
   String? _lastOpenedVideoId;
   DateTime? _lastOpenedAt;
+  bool _isAdvancingTrack = false;
+  bool _isLoopingPlaylist = true;
+  bool get isLoopingPlaylist => _isLoopingPlaylist;
+  bool _hasRetriedCurrentTrack = false;
 
   MusicAudioHandler? _audioHandler;
   MusicAudioHandler? get audioHandler => _audioHandler;
@@ -53,17 +57,25 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
       native.setProperty('cache-secs', '300');
     }
 
+    _player.stream.playing.listen((playing) {
+      DebugLog().log('PLAYER_STATE: playing=$playing');
+      if (isPlaying != playing) {
+        isPlaying = playing;
+        notifyListeners();
+        _audioHandler?.syncPlaybackState(
+          isPlaying: isPlaying,
+          position: currentPosition,
+        );
+      }
+    });
+
     _player.stream.completed.listen((isCompleted) {
       if (!isCompleted) return;
-      final position = _player.state.position;
-      final duration = _player.state.duration;
-      if (duration > Duration.zero && position >= duration - const Duration(seconds: 2)) {
-        if (_isLooping) {
-          _player.seek(Duration.zero);
-          _player.play();
-        } else {
-          _onTrackEnded();
-        }
+      if (_isLooping) {
+        _player.seek(Duration.zero);
+        _player.play();
+      } else {
+        _onTrackEnded();
       }
     });
 
@@ -82,22 +94,35 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
 
     _player.stream.error.listen((error) {
       DebugLog().log('PLAYER_ERROR_STREAM: $error');
-    });
-
-    _player.stream.playing.listen((playing) {
-      DebugLog().log('PLAYER_STATE: playing=$playing');
+      final activeId = currentVideoId;
+      if (!_hasRetriedCurrentTrack &&
+          activeId != null &&
+          activeId.isNotEmpty &&
+          currentPlaylistTracks.isNotEmpty) {
+        _hasRetriedCurrentTrack = true;
+        final resumeSec = currentPosition.inSeconds;
+        DebugLog().log('PLAYER_RETRY: Retrying $activeId from ${resumeSec}s after stream error');
+        unawaited(playTrackAt(currentIndex, startSeconds: resumeSec));
+      }
     });
   }
 
   void _onTrackEnded() {
+    DebugLog().log(
+      'TRACK_ENDED: advancing=$_isAdvancingTrack idx=$currentIndex '
+      'len=${currentPlaylistTracks.length} loopPlaylist=$_isLoopingPlaylist',
+    );
+    if (_isAdvancingTrack) return;
     if (_lastTrackStartTime != null &&
-        DateTime.now().difference(_lastTrackStartTime!) < const Duration(seconds: 2)) {
+        DateTime.now().difference(_lastTrackStartTime!) < const Duration(seconds: 1)) {
       return;
     }
 
     if (currentPlaylistTracks.isNotEmpty &&
         currentIndex < currentPlaylistTracks.length - 1) {
-      playTrackAt(currentIndex + 1);
+      _advanceToTrack(currentIndex + 1);
+    } else if (_isLoopingPlaylist && currentPlaylistTracks.isNotEmpty) {
+      _advanceToTrack(0);
     } else {
       isPlaying = false;
       currentPosition = Duration.zero;
@@ -106,6 +131,16 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
         isPlaying: false,
         position: Duration.zero,
       );
+    }
+  }
+
+  Future<void> _advanceToTrack(int targetIndex) async {
+    if (_isAdvancingTrack) return;
+    _isAdvancingTrack = true;
+    try {
+      await playTrackAt(targetIndex);
+    } finally {
+      _isAdvancingTrack = false;
     }
   }
 
@@ -128,19 +163,20 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
     }
   }
 
-  Future<void> loadVideo(String videoId) async {
+  Future<void> loadVideo(String videoId, {int? generation}) async {
     if (videoId.isEmpty) return;
 
-    final now = DateTime.now();
-    if (_lastOpenedVideoId == videoId &&
-        _lastOpenedAt != null &&
-        now.difference(_lastOpenedAt!) < const Duration(seconds: 2)) {
-      return;
+    final int expectedGen = generation ?? ++_loadGeneration;
+    if (generation == null) {
+      final now = DateTime.now();
+      if (_lastOpenedVideoId == videoId &&
+          _lastOpenedAt != null &&
+          now.difference(_lastOpenedAt!) < const Duration(seconds: 2)) {
+        return;
+      }
+      _lastOpenedVideoId = videoId;
+      _lastOpenedAt = now;
     }
-
-    final expectedGen = _loadGeneration;
-    _lastOpenedVideoId = videoId;
-    _lastOpenedAt = now;
 
     try {
       DebugLog().log('LOAD_VIDEO: Prefetching $videoId');
@@ -166,6 +202,16 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
       DebugLog().log("PLAYER_ERROR: Failed to load stream: $e");
       print(st);
       markTrackStarted(videoId);
+      if (_loadGeneration == expectedGen && currentVideoId == videoId) {
+        Future<void>.delayed(const Duration(seconds: 3), () {
+          if (_loadGeneration == expectedGen &&
+              currentVideoId == videoId &&
+              !_player.state.playing &&
+              !_isAdvancingTrack) {
+            _onTrackEnded();
+          }
+        });
+      }
     }
   }
 
@@ -220,7 +266,25 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
 
   bool get isLooping => _isLooping;
 
-  // ─── Track management ─────────────────────────────────────────────────
+  Future<void> loadPlaylistLoopSetting() async {
+    final box = await _openSettingsBox();
+    if (box == null || !box.isOpen) return;
+    _isLoopingPlaylist = box.get('loop_playlist', defaultValue: true) as bool? ?? true;
+    notifyListeners();
+  }
+
+  Future<void> setLoopingPlaylist(bool enabled) async {
+    _isLoopingPlaylist = enabled;
+    notifyListeners();
+    final box = await _openSettingsBox();
+    if (box != null && box.isOpen) {
+      await box.put('loop_playlist', enabled);
+    }
+  }
+
+  Future<void> toggleLoopingPlaylist() async {
+    await setLoopingPlaylist(!_isLoopingPlaylist);
+  }
 
   void markTrackStarted(String videoId) {
     if (currentVideoId == videoId && isTrackLoading) {
@@ -240,6 +304,7 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
     String fallbackArtist = 'Unknown Artist',
     String fallbackThumbnail = '',
   }) async {
+    _hasRetriedCurrentTrack = false;
     _lastSavedSecond = startSeconds;
     pendingSeekSeconds = startSeconds > 0 ? startSeconds : null;
     final queue = tracks ?? currentPlaylistTracks;
@@ -291,9 +356,12 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
       isLoading: true,
     );
 
+    _lastOpenedVideoId = videoId;
+    _lastOpenedAt = DateTime.now();
+
     if (videoId.isEmpty || _loadGeneration != gen) return;
 
-    await loadVideo(videoId);
+    await loadVideo(videoId, generation: gen);
     if (_loadGeneration != gen) return;
   }
 

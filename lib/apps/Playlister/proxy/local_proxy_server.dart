@@ -13,6 +13,8 @@ class LocalProxyServer {
   final Map<String, String> _manifestCache = {};
   final Map<String, String> _subPlaylistCache = {};
   final Map<String, Uint8List> _segmentCache = {};
+  bool _isHandlingActiveStream = false;
+  final Set<String> _prefetching = {};
 
   // Rate limiting: minimum gap between manifest fetches
   static const Duration _minGapBetweenFetches = Duration(seconds: 3);
@@ -78,15 +80,22 @@ class LocalProxyServer {
 
   /// Pre-resolve a stream URL in the background (called during prefetch).
   Future<void> prefetch(String videoId) async {
+    if (_isHandlingActiveStream) return;
     if (_cache.containsKey(videoId) && _cache[videoId]!._isValid) {
-      if (!_manifestCache.containsKey(videoId)) {
-        await _prefetchManifest(videoId);
+      if (!_manifestCache.containsKey(videoId) && !_prefetching.contains(videoId)) {
+        _prefetching.add(videoId);
+        unawaited(_prefetchManifest(videoId).whenComplete(() => _prefetching.remove(videoId)));
       }
       return;
     }
     await _resolveStreamUrl(videoId);
-    if (_cache.containsKey(videoId) && _cache[videoId]!._isValid) {
-      await _prefetchManifest(videoId);
+    if (!_isHandlingActiveStream &&
+        _cache.containsKey(videoId) &&
+        _cache[videoId]!._isValid &&
+        !_manifestCache.containsKey(videoId) &&
+        !_prefetching.contains(videoId)) {
+      _prefetching.add(videoId);
+      unawaited(_prefetchManifest(videoId).whenComplete(() => _prefetching.remove(videoId)));
     }
   }
 
@@ -166,18 +175,19 @@ class LocalProxyServer {
 
       _subPlaylistCache[url] = rewritten;
 
-      // Pre-fetch the first segment so libmpv gets it instantly
+      // Pre-fetch the first 2 segments so libmpv has enough to start immediately
       final segmentUrls = lines
           .where((l) => l.trim().isNotEmpty && !l.trim().startsWith('#'))
           .map((l) => baseUri.resolve(l.trim()).toString())
           .toList();
-      if (segmentUrls.isNotEmpty) {
-        await _prefetchFirstSegment(segmentUrls.first);
+      for (final segUrl in segmentUrls.take(2)) {
+        await _prefetchFirstSegment(segUrl);
       }
     } catch (_) {}
   }
 
   Future<void> _prefetchFirstSegment(String segmentUrl) async {
+    if (_segmentCache.containsKey(segmentUrl)) return;
     try {
       final client = HttpClient();
       final req = await client.getUrl(Uri.parse(segmentUrl));
@@ -188,28 +198,34 @@ class LocalProxyServer {
         client.close(force: true);
         return;
       }
-      final bytes = await res.fold<BytesBuilder>(BytesBuilder(), (b, c) => b..add(c));
+      final builder = BytesBuilder();
+      await res.forEach(builder.add);
       client.close(force: true);
-      _segmentCache[segmentUrl] = bytes.toBytes();
+      _segmentCache[segmentUrl] = builder.toBytes();
     } catch (_) {}
   }
 
   Future<void> _handleStream(HttpRequest request, String videoId) async {
-    DebugLog().log('PROXY: >>> Stream request received for $videoId');
+    _isHandlingActiveStream = true;
+    try {
+      DebugLog().log('PROXY: >>> Stream request received for $videoId');
 
-    final upstreamUrl = await _resolveStreamUrl(videoId);
-    if (upstreamUrl == null) {
-      request.response
-        ..statusCode = 502
-        ..write('Failed to resolve stream for $videoId')
-        ..close();
-      return;
-    }
+      final upstreamUrl = await _resolveStreamUrl(videoId);
+      if (upstreamUrl == null) {
+        request.response
+          ..statusCode = 502
+          ..write('Failed to resolve stream for $videoId')
+          ..close();
+        return;
+      }
 
-    if (upstreamUrl.contains('.m3u8') || upstreamUrl.contains('/hls/')) {
-      await _proxyHls(request, videoId, upstreamUrl);
-    } else {
-      await _proxyDirect(request, videoId, upstreamUrl);
+      if (upstreamUrl.contains('.m3u8') || upstreamUrl.contains('/hls/')) {
+        await _proxyHls(request, videoId, upstreamUrl);
+      } else {
+        await _proxyDirect(request, videoId, upstreamUrl);
+      }
+    } finally {
+      _isHandlingActiveStream = false;
     }
   }
 

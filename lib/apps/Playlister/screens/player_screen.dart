@@ -2,6 +2,8 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:hive_ce/hive.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
+
 import '../global_audio_player_manager.dart';
 import '../audio_player_service.dart';
 
@@ -36,6 +38,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   bool _didInitPlayback = false;
   bool _isLooping = false;
   bool _isLoading = true;
+  bool _isBlindMode = false;
+  bool _isAppForegrounded = true;
   Timer? _stuckPlaybackTimer;
 
   double _volume = 100.0;
@@ -50,8 +54,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   @override
   void initState() {
     super.initState();
-    print("PLAYER_SCREEN_INIT: videoId=${widget.initialVideoId}, seek=${widget.initialSeekSeconds}");
     WidgetsBinding.instance.addObserver(this);
+    _manager.addListener(_syncWakelock);
 
     int startIndex = 0;
     if (widget.playlistTracks.isNotEmpty) {
@@ -93,8 +97,21 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _manager.removeListener(_syncWakelock);
     _stuckPlaybackTimer?.cancel();
+    unawaited(WakelockPlus.disable());
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _isAppForegrounded = state == AppLifecycleState.resumed;
+    _syncWakelock();
+  }
+
+  void _syncWakelock() {
+    final bool shouldKeepAwake = _isAppForegrounded && _manager.isPlaying;
+    unawaited(WakelockPlus.toggle(enable: shouldKeepAwake));
   }
 
   Future<void> _loadSavedPreferences() async {
@@ -106,16 +123,22 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
       final double loadedVolume = (_settingsBox?.get('volume', defaultValue: 100.0) as num?)?.toDouble() ?? 100.0;
       final double loadedRate = (_settingsBox?.get('playback_rate', defaultValue: 1.0) as num?)?.toDouble() ?? 1.0;
       final bool loadedLoop = _settingsBox?.get('is_looping', defaultValue: false) as bool? ?? false;
+      final bool loadedBlindMode = _settingsBox?.get('blind_mode', defaultValue: false) as bool? ?? false;
 
       if (!mounted) return;
-      if (loadedVolume != _volume || loadedRate != _playbackRate || loadedLoop != _isLooping) {
+      if (loadedVolume != _volume ||
+          loadedRate != _playbackRate ||
+          loadedLoop != _isLooping ||
+          loadedBlindMode != _isBlindMode) {
         setState(() {
           _volume = loadedVolume;
           _playbackRate = loadedRate;
           _isLooping = loadedLoop;
+          _isBlindMode = loadedBlindMode;
         });
       }
 
+      await _manager.loadPlaylistLoopSetting();
       await _manager.setVolume(_volume);
       await _manager.setPlaybackRate(_playbackRate);
       await _manager.setLooping(_isLooping);
@@ -135,7 +158,6 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
 
     final track = tracks[index] as Map?;
     final String videoId = track?['id'] as String? ?? '';
-    print("PLAY_TRACK_AT: index=$index, videoId=$videoId, startSeconds=$startSeconds");
 
     if (mounted) {
       setState(() {
@@ -189,6 +211,14 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
     });
     await _manager.setLooping(newLoopState);
     await _settingsBox?.put('is_looping', newLoopState);
+  }
+
+  Future<void> _toggleBlindMode() async {
+    final nextBlindState = !_isBlindMode;
+    setState(() {
+      _isBlindMode = nextBlindState;
+    });
+    await _settingsBox?.put('blind_mode', nextBlindState);
   }
   
   void _copyYoutubeLink(String videoId) {
@@ -447,6 +477,22 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
             centerTitle: true,
             actions: [
               IconButton(
+                tooltip: _isBlindMode ? 'Blind mode: On' : 'Blind mode: Off',
+                icon: Icon(
+                  _isBlindMode ? Icons.visibility_off : Icons.visibility,
+                  color: _isBlindMode ? Colors.cyanAccent : Colors.white70,
+                ),
+                onPressed: _toggleBlindMode,
+              ),
+              IconButton(
+                tooltip: _manager.isLoopingPlaylist ? 'Playlist loop: On' : 'Playlist loop: Off',
+                icon: Icon(
+                  Icons.repeat,
+                  color: _manager.isLoopingPlaylist ? Colors.cyan : Colors.grey,
+                ),
+                onPressed: () => _manager.toggleLoopingPlaylist(),
+              ),
+              IconButton(
                 icon: const Icon(Icons.queue_music, color: Colors.cyanAccent),
                 tooltip: 'View Queue',
                 onPressed: _showQueueBottomSheet,
@@ -488,18 +534,33 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                 child: Stack(
                   alignment: Alignment.center,
                   children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(16),
-                      child: Image.network(
-                        thumbnailUrl,
-                        fit: BoxFit.cover,
-                        width: 240,
-                        height: 240,
-                        errorBuilder: (context, error, stackTrace) => Container(
-                          color: Colors.grey.shade900,
-                          child: const Icon(Icons.music_note, color: Colors.white54, size: 64),
-                        ),
+                    Container(
+                      width: 240,
+                      height: 240,
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade900,
+                        borderRadius: BorderRadius.circular(16),
                       ),
+                      child: _isBlindMode
+                          ? const Center(
+                              child: Icon(
+                                Icons.help_outline,
+                                color: Colors.cyanAccent,
+                                size: 72,
+                              ),
+                            )
+                          : ClipRRect(
+                              borderRadius: BorderRadius.circular(16),
+                              child: Image.network(
+                                thumbnailUrl,
+                                fit: BoxFit.cover,
+                                width: 240,
+                                height: 240,
+                                errorBuilder: (context, error, stackTrace) => const Center(
+                                  child: Icon(Icons.music_note, color: Colors.white54, size: 64),
+                                ),
+                              ),
+                            ),
                     ),
                     ExcludeSemantics(
                       child: IgnorePointer(
@@ -531,7 +592,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Text(
-                        displayTitle,
+                        _isBlindMode ? 'Name That Tune — Blind Mode' : displayTitle,
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 22,
@@ -543,7 +604,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        displayArtist,
+                        _isBlindMode ? 'Hidden Artist' : displayArtist,
                         style: const TextStyle(color: Colors.white54, fontSize: 16),
                         textAlign: TextAlign.center,
                       ),
@@ -598,10 +659,16 @@ class _PlayerScreenState extends State<PlayerScreen> with WidgetsBindingObserver
                                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                     children: [
                                       ExcludeSemantics(
-                                        child: Text(_formatTime(pos), style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                                        child: Text(
+                                          _isBlindMode ? '--:--' : _formatTime(pos),
+                                          style: const TextStyle(color: Colors.white54, fontSize: 12),
+                                        ),
                                       ),
                                       ExcludeSemantics(
-                                        child: Text(_formatTime(dur), style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                                        child: Text(
+                                          _isBlindMode ? '--:--' : _formatTime(dur),
+                                          style: const TextStyle(color: Colors.white54, fontSize: 12),
+                                        ),
                                       ),
                                     ],
                                   ),
