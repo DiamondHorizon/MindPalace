@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'dart:convert';
 import 'dart:math';
 
+import '../global_audio_player_manager.dart';
 import '../audio_player_service.dart';
 
 class PlaylistDetailScreen extends StatefulWidget {
@@ -115,7 +116,25 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
                       final author = data['author_name'] ?? 'Unknown Artist';
                       final thumbnailUrl = 'https://img.youtube.com/vi/$videoIdStr/hqdefault.jpg';
 
-                      final currentTracks = List.from(widget.playlist['tracks'] ?? []);
+                      final latestCurrent =
+                          widget.playlistsBox.get(widget.playlistKey) as Map? ?? widget.playlist;
+                      final currentTracks = List<dynamic>.from(latestCurrent['tracks'] as List? ?? []);
+                      final alreadyExists = currentTracks.whereType().any(
+                        (t) => t['id']?.toString() == videoIdStr,
+                      );
+
+                      if (alreadyExists) {
+                        if (!context.mounted) return;
+                        Navigator.pop(context);
+                        ScaffoldMessenger.of(this.context).showSnackBar(
+                          SnackBar(
+                            content: Text('"$title" is already in this playlist'),
+                            duration: const Duration(seconds: 2),
+                          ),
+                        );
+                        return;
+                      }
+
                       currentTracks.add({
                         'id': videoIdStr,
                         'title': title,
@@ -124,10 +143,8 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
                       });
 
                       widget.playlistsBox.put(widget.playlistKey, {
-                        'id': widget.playlist['id'],
-                        'title': widget.playlist['title'],
+                        ...Map<String, dynamic>.from(latestCurrent),
                         'tracks': currentTracks,
-                        'youtubeUrl': widget.playlist['youtubeUrl'], 
                         'updatedAt': DateTime.now().toIso8601String(),
                       });
 
@@ -145,6 +162,132 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
               ],
             );
           },
+        );
+      },
+    );
+  }
+
+  void _showAddOptionsSheet() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: const Color(0xFF1E1E1E),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.music_note, color: Colors.cyanAccent),
+                title: const Text('Add Song from YouTube', style: TextStyle(color: Colors.white)),
+                subtitle: const Text('Paste a YouTube URL or video ID', style: TextStyle(color: Colors.grey)),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _showAddTrackDialog();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.playlist_add, color: Colors.cyanAccent),
+                title: const Text('Add Another Playlist', style: TextStyle(color: Colors.white)),
+                subtitle: const Text('Append tracks from an existing playlist', style: TextStyle(color: Colors.grey)),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _showAddPlaylistDialog();
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  void _showAddPlaylistDialog() {
+    final otherEntries = <MapEntry<dynamic, Map>>[];
+    for (int i = 0; i < widget.playlistsBox.length; i++) {
+      final key = widget.playlistsBox.keyAt(i);
+      if (key == widget.playlistKey) continue;
+      final value = widget.playlistsBox.getAt(i);
+      if (value is Map) {
+        otherEntries.add(MapEntry(key, value));
+      }
+    }
+
+    showDialog(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: const Color(0xFF1E1E1E),
+          title: const Text('Add Playlist to Current', style: TextStyle(color: Colors.white)),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: otherEntries.isEmpty
+                ? const Text('No other playlists available.', style: TextStyle(color: Colors.grey))
+                : ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: otherEntries.length,
+                    itemBuilder: (context, index) {
+                      final sourcePlaylist = otherEntries[index].value;
+                      final sourceTitle = sourcePlaylist['title'] as String? ?? 'Untitled Playlist';
+                      final sourceTracks = (sourcePlaylist['tracks'] as List? ?? [])
+                          .whereType()
+                          .toList();
+
+                      return ListTile(
+                        title: Text(sourceTitle, style: const TextStyle(color: Colors.white)),
+                        subtitle: Text(
+                          '${sourceTracks.length} tracks',
+                          style: const TextStyle(color: Colors.grey, fontSize: 12),
+                        ),
+                        trailing: const Icon(Icons.add_rounded, color: Colors.cyanAccent),
+                        onTap: () {
+                          final latestCurrent =
+                              widget.playlistsBox.get(widget.playlistKey) as Map? ?? widget.playlist;
+                          final mergedTracks = List<dynamic>.from(latestCurrent['tracks'] as List? ?? []);
+                          final existingIds = mergedTracks
+                              .whereType()
+                              .map((t) => t['id']?.toString() ?? '')
+                              .where((id) => id.isNotEmpty)
+                              .toSet();
+
+                          int addedCount = 0;
+                          for (final track in sourceTracks) {
+                            final id = track['id']?.toString() ?? '';
+                            if (id.isNotEmpty && existingIds.contains(id)) continue;
+                            mergedTracks.add(Map<String, dynamic>.from(track));
+                            if (id.isNotEmpty) existingIds.add(id);
+                            addedCount++;
+                          }
+
+                          widget.playlistsBox.put(widget.playlistKey, {
+                            'id': latestCurrent['id'],
+                            'title': latestCurrent['title'],
+                            'tracks': mergedTracks,
+                            'youtubeUrl': latestCurrent['youtubeUrl'],
+                            'updatedAt': DateTime.now().toIso8601String(),
+                          });
+
+                          Navigator.pop(dialogContext);
+                          if (!mounted) return;
+                          ScaffoldMessenger.of(this.context).showSnackBar(
+                            SnackBar(
+                              content: Text('Added $addedCount tracks from "$sourceTitle"'),
+                              duration: const Duration(seconds: 2),
+                            ),
+                          );
+                        },
+                      );
+                    },
+                  ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel', style: TextStyle(color: Colors.grey)),
+            ),
+          ],
         );
       },
     );
@@ -226,8 +369,8 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
             actions: [
               IconButton(
                 icon: const Icon(Icons.add, color: Colors.cyanAccent),
-                tooltip: 'Add Song',
-                onPressed: _showAddTrackDialog,
+                tooltip: 'Add Songs or Playlist',
+                onPressed: _showAddOptionsSheet,
               ),
             ],
           ),
@@ -304,6 +447,31 @@ class _PlaylistDetailScreenState extends State<PlaylistDetailScreen> {
                             icon: const Icon(Icons.play_arrow),
                             label: const Text('Resume', style: TextStyle(fontWeight: FontWeight.bold)),
                             onPressed: () {
+                              final manager = GlobalAudioPlayerManager();
+                              final bool isPlayingThisPlaylist =
+                                  manager.currentPlaylistKey == widget.playlistKey &&
+                                  manager.currentVideoId != null &&
+                                  manager.currentVideoId!.isNotEmpty;
+
+                              if (isPlayingThisPlaylist) {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (context) => PlayerScreen(
+                                      initialSongTitle: manager.currentSongTitle ?? 'Unknown Track',
+                                      initialArtistName: manager.currentArtistName ?? widget.playlist['title'] ?? 'Unknown Artist',
+                                      initialThumbnailUrl: manager.currentThumbnailUrl ?? '',
+                                      initialVideoId: manager.currentVideoId!,
+                                      playlistTracks: manager.currentPlaylistTracks.isNotEmpty
+                                          ? manager.currentPlaylistTracks
+                                          : allTracks,
+                                      playlistKey: widget.playlistKey,
+                                    ),
+                                  ),
+                                );
+                                return;
+                              }
+
                               final track = resumeQueue[savedTrackIndex] as Map;
                               final String trackId = track['id']?.toString() ?? '';
                               if (trackId.isNotEmpty) {

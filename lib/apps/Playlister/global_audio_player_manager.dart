@@ -43,6 +43,7 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
   bool get isUserPaused => _userPaused;
   bool _prefetchFullNextTrack = false;
   bool get prefetchFullNextTrack => _prefetchFullNextTrack;
+  bool _skipUnavailableTrack = false;
 
   MusicAudioHandler? _audioHandler;
   MusicAudioHandler? get audioHandler => _audioHandler;
@@ -113,8 +114,48 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
       notifyListeners();
     });
 
-    _player.stream.error.listen((error) {
+    _player.stream.error.listen((error) async {
       DebugLog().log('PLAYER_ERROR_STREAM: $error');
+
+      if (currentVideoId == null || _userPaused) return;
+
+      final id = currentVideoId!;
+      final pos = currentPosition.inSeconds;
+
+      DebugLog().log('RECOVERY: retrying current track $id');
+
+      pendingSeekSeconds = pos;
+
+      await Future.delayed(
+        const Duration(milliseconds: 500),
+      );
+
+      // Don't recover a track if the user has already changed songs.
+      if (currentVideoId != id || _userPaused) return;
+
+      _skipUnavailableTrack = false;
+
+      await loadVideo(id);
+
+      if (currentVideoId != id || _userPaused) return;
+
+      // If recovery failed, advance to the next track.
+      if (_skipUnavailableTrack && !_isAdvancingTrack) {
+        DebugLog().log(
+          'RECOVERY: Failed to recover $id, advancing playlist',
+        );
+
+        pendingSeekSeconds = null;
+
+        final nextIndex = currentIndex + 1;
+
+        if (nextIndex < currentPlaylistTracks.length) {
+          await _advanceToTrack(nextIndex);
+        } else if (_isLoopingPlaylist &&
+            currentPlaylistTracks.isNotEmpty) {
+          await _advanceToTrack(0);
+        }
+      }
     });
   }
 
@@ -148,9 +189,41 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
 
   Future<void> _advanceToTrack(int targetIndex) async {
     if (_isAdvancingTrack) return;
+
     _isAdvancingTrack = true;
+
     try {
-      await playTrackAt(targetIndex);
+      int index = targetIndex;
+      int attempts = 0;
+
+      while (attempts < currentPlaylistTracks.length) {
+        _skipUnavailableTrack = false;
+
+        await playTrackAt(index);
+
+        if (!_skipUnavailableTrack) {
+          return;
+        }
+
+        DebugLog().log(
+          'AUTO_ADVANCE: Track $index unavailable, trying next'
+        );
+
+        attempts++;
+
+        index++;
+
+        if (index >= currentPlaylistTracks.length) {
+          if (!_isLoopingPlaylist) {
+            return;
+          }
+
+          index = 0;
+        }
+      }
+
+      DebugLog().log('AUTO_ADVANCE: No playable tracks found');
+
     } finally {
       _isAdvancingTrack = false;
     }
@@ -191,22 +264,22 @@ class GlobalAudioPlayerManager extends ChangeNotifier {
     }
 
     try {
-      DebugLog().log('LOAD_VIDEO: Prefetching $videoId');
-      await AudioPlayerService().prefetchVideo(videoId);
+      DebugLog().log('LOAD_VIDEO: Resolving $videoId for playback');
+      await AudioPlayerService().resolveForPlayback(videoId);
       if (_loadGeneration != expectedGen) return;
 
       if (!AudioPlayerService().isCached(videoId)) {
         DebugLog().log('LOAD_VIDEO: Not cached yet for $videoId, retrying prefetch once...');
         await Future.delayed(const Duration(milliseconds: 1200));
         if (_loadGeneration != expectedGen) return;
-        await AudioPlayerService().prefetchVideo(videoId);
+        await AudioPlayerService().resolveForPlayback(videoId);
         if (_loadGeneration != expectedGen) return;
       }
 
       if (!AudioPlayerService().isCached(videoId)) {
         DebugLog().log('LOAD_VIDEO: Stream unavailable for $videoId, skipping');
+        _skipUnavailableTrack = true;
         markTrackStarted(videoId);
-        _onTrackEnded();
         return;
       }
 

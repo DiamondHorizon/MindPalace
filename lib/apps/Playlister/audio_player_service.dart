@@ -27,4 +27,8 @@ class AudioPlayerService {
     // Proxy handles its own cache lifecycle; this is a no-op for now.
     // You could add a /clear-cache endpoint if needed.
   }
+
+  Future<bool> resolveForPlayback(String videoId) async {
+    return await ProxyManager().server.resolveForPlayback(videoId);
+  }
 }

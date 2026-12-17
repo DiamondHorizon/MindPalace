@@ -80,6 +80,13 @@ class LocalProxyServer {
     }
   }
 
+  /// Resolve a stream required for immediate playback.
+  /// Never skips resolution because another stream is active.
+  Future<bool> resolveForPlayback(String videoId) async {
+    final url = await _resolveStreamUrl(videoId);
+    return url != null;
+  }
+
   /// Pre-resolve a stream URL in the background (called during prefetch).
   Future<void> prefetch(String videoId) async {
     if (_isHandlingActiveStream) return;
